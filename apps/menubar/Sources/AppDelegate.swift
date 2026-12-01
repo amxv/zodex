@@ -146,7 +146,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.image = nil
             button.title = "Z"
             button.font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-            button.toolTip = "Zodex"
         }
 
         menu.delegate = self

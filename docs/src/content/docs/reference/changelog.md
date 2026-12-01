@@ -8,6 +8,10 @@ summary: "Version-by-version changes across the Zodex CLI, Sprite runtime/workfl
 
 This changelog tracks code and product changes in zodex. It intentionally skips docs-site-only updates.
 
+## 1.1.3 - 2026-12-01
+
+- Removed the Zodex menu bar tooltip on macOS because it could appear away from the icon.
+
 ## 1.1.2 - 2026-11-19
 
 - Local tunnel diagnostics now record readiness separately from observed control-plane polling freshness and response-upload acceptance/completion counters. A gateway-accepted upload does not prove the caller received it. Snapshots are timestamped, rate-limited and written to the existing private Local diagnostic log. A bounded health probe can no longer wait indefinitely.
