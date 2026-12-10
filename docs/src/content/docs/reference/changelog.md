@@ -8,6 +8,13 @@ summary: "Version-by-version changes across the Zodex CLI, Sprite runtime/workfl
 
 This changelog tracks code and product changes in zodex. It intentionally skips docs-site-only updates.
 
+## 1.2.0 - 2026-12-11
+
+- **Breaking (Sprite):** ChatGPT now signs in to the Sprite's Cloudflare Worker with OAuth 2.1 through a [keymaster](https://keymaster.ashray.xyz) authorization server, instead of a secret `?key=` URL. The Worker serves protected resource metadata, answers `/mcp` without a token with a 401 sign-in challenge, accepts only one-hour keymaster access tokens issued for its own `/mcp` URL, and adds the Sprite capability key from its new `SPRITE_MCP_KEY` Worker secret. The key no longer appears in any client configuration.
+- `zodex sprite setup` and `zodex sprite proxy deploy` take `--keymaster-issuer` and `--keymaster-owner` (default `owner`), check them before changing anything, and remember them with the Worker registration. Each deploy reads the Sprite key and uploads it as a Worker secret.
+- `zodex sprite connect` prints and copies the plain MCP URL and drops `--show-url`. `proxy verify`, `health`, `setup` and `upgrade` check that the Worker names the registered keymaster and refuses unauthenticated MCP requests; `health` runs the MCP handshake against the Sprite's own edge.
+- **Upgrade:** run `zodex sprite proxy deploy --sprite <name> --keymaster-issuer https://<your keymaster>`, list `https://<worker>/mcp` as a keymaster resource, then reconnect the ChatGPT app with Authentication: OAuth. `zodex sprite upgrade` stops with these steps when the registered Worker predates OAuth.
+
 ## 1.1.3 - 2026-12-01
 
 - Removed the Zodex menu bar tooltip on macOS because it could appear away from the icon.

@@ -1,10 +1,3 @@
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SpriteConnectPresentation {
-    capability_url: String,
-    copied_to_clipboard: bool,
-    print_capability_url: bool,
-}
-
 fn read_remote_sprite_mcp_key(
     sprite: &str,
     org: Option<&str>,
@@ -29,33 +22,6 @@ fn parse_remote_sprite_mcp_key(raw: &str) -> Result<String> {
     Ok(key.to_string())
 }
 
-fn build_sprite_connect_url(worker_url: &str, key: &str) -> Result<String> {
-    let worker_url = normalize_worker_url(worker_url)?;
-    let mut url = Url::parse(&worker_url).context("failed to parse registered Worker URL")?;
-    url.set_path("/mcp");
-    url.set_query(None);
-    url.query_pairs_mut().append_pair("key", key);
-    Ok(url.to_string())
-}
-
-fn prepare_sprite_connect_presentation<F>(
-    worker_url: &str,
-    key: &str,
-    show_url: bool,
-    copy: F,
-) -> Result<SpriteConnectPresentation>
-where
-    F: FnOnce(&str) -> bool,
-{
-    let capability_url = build_sprite_connect_url(worker_url, key)?;
-    let copied_to_clipboard = copy(&capability_url);
-    Ok(SpriteConnectPresentation {
-        capability_url,
-        copied_to_clipboard,
-        print_capability_url: show_url || !copied_to_clipboard,
-    })
-}
-
 fn validate_sprite_connect_worker(
     status: &ProxyWorkerStatus,
     expected_build: &str,
@@ -72,7 +38,7 @@ fn validate_sprite_connect_worker(
     Ok(())
 }
 
-fn connect_sprite(sprite: Option<&str>, org: Option<&str>, show_url: bool) -> Result<()> {
+fn connect_sprite(sprite: Option<&str>, org: Option<&str>) -> Result<()> {
     let resolved = resolve_remote_sprite(sprite, org)?;
     let record = load_operator_sprite_record(&resolved)?.ok_or_else(|| {
         anyhow!(
@@ -102,36 +68,30 @@ fn connect_sprite(sprite: Option<&str>, org: Option<&str>, show_url: bool) -> Re
     let sprite_origin = normalize_proxy_origin(&sprite_origin)?;
     validate_sprite_connect_worker(&status, &expected_build, &sprite_origin)?;
 
-    let key = read_remote_sprite_mcp_key(
-        &resolved.name,
-        resolved.org.as_deref(),
-        Path::new(&record.remote_config),
-    )?;
-    let presentation = prepare_sprite_connect_presentation(
-        &proxy.worker_url,
-        &key,
-        show_url,
-        best_effort_copy_to_clipboard,
-    )?;
+    let keymaster = proxy
+        .keymaster
+        .as_ref()
+        .ok_or_else(|| anyhow!(KEYMASTER_UNSET_MESSAGE))?;
+    verify_worker_keymaster(&proxy.worker_url, keymaster)?;
+    let mcp_url = sprite_mcp_url(&proxy.worker_url)?;
+    let copied = best_effort_copy_to_clipboard(&mcp_url);
 
     println!("sprite: {}", resolved.name);
     if let Some(org) = resolved.org.as_deref() {
         println!("org: {org}");
     }
     println!("worker-url: {}", proxy.worker_url);
-    if presentation.copied_to_clipboard {
-        println!("mcp-endpoint: copied to clipboard (contains the secret Sprite capability key)");
-    } else {
-        println!("mcp-endpoint: clipboard unavailable; printing because `sprite connect` was explicitly invoked");
+    println!("mcp-url: {mcp_url}");
+    if copied {
+        println!("mcp-url-copied: yes");
     }
-    if presentation.print_capability_url {
-        println!("mcp-url: {}", presentation.capability_url);
-    }
+    println!("sign-in: keymaster at {}", keymaster.issuer);
     println!("ChatGPT setup:");
-    println!("  1. Enable Developer Mode for custom apps in Settings → Apps (or Workspace Settings → Apps).");
-    println!("  2. Create a custom app and provide the MCP endpoint copied above.");
-    println!("  3. The endpoint already contains Zodex's capability secret; do not copy it into unrelated auth fields.");
-    println!("  4. Scan Tools, confirm the Zodex tools, then Create the app.");
+    println!("  1. List {mcp_url} as a resource in keymaster if it is not already there.");
+    println!("  2. Enable Developer Mode for custom apps in Settings → Apps (or Workspace Settings → Apps).");
+    println!("  3. Create a custom app with the MCP URL above and Authentication: OAuth. Leave the client ID and secret empty.");
+    println!("  4. Sign in to keymaster with your passkey when ChatGPT opens it, and approve ChatGPT for this Sprite.");
+    println!("  5. Scan Tools, confirm the Zodex tools, then Create the app.");
     println!("note: full write/modify MCP requires a ChatGPT workspace/plan that currently supports full MCP.");
     Ok(())
 }

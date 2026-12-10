@@ -134,6 +134,12 @@ enum SpriteCommand {
         url_auth: String,
         #[arg(long, default_value = DEFAULT_CONFIG_PATH)]
         remote_config: String,
+        /// keymaster origin that signs in MCP clients; defaults to the registered Worker's.
+        #[arg(long)]
+        keymaster_issuer: Option<String>,
+        /// keymaster owner subject; defaults to the registered Worker's, then `owner`.
+        #[arg(long)]
+        keymaster_owner: Option<String>,
     },
     Upgrade {
         #[arg(long)]
@@ -198,15 +204,12 @@ enum SpriteCommand {
         #[arg(long)]
         org: Option<String>,
     },
-    /// Copy the registered ChatGPT MCP endpoint for this Sprite.
+    /// Print and copy the registered MCP URL for this Sprite.
     Connect {
         #[arg(long)]
         sprite: Option<String>,
         #[arg(long)]
         org: Option<String>,
-        /// Print the secret capability URL even when clipboard copy succeeds.
-        #[arg(long, default_value_t = false)]
-        show_url: bool,
     },
     /// Manage the canonical Cloudflare front door for this Sprite.
     Proxy {
@@ -249,6 +252,12 @@ enum ProxyCommand {
         cloudflare_account: Option<String>,
         #[arg(long, default_value_t = false)]
         skip_verify_origin: bool,
+        /// keymaster origin that signs in MCP clients; defaults to the registered Worker's.
+        #[arg(long)]
+        keymaster_issuer: Option<String>,
+        /// keymaster owner subject; defaults to the registered Worker's, then `owner`.
+        #[arg(long)]
+        keymaster_owner: Option<String>,
     },
     #[command(alias = "verify-origin")]
     Verify {
@@ -430,6 +439,16 @@ struct OperatorSpriteProxyRecord {
     worker_version: String,
     worker_build: String,
     deployed_at: String,
+    /// Absent for Workers deployed before MCP clients signed in with keymaster.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    keymaster: Option<KeymasterSettings>,
+}
+
+/// The keymaster authorization server the Worker trusts for MCP access tokens.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct KeymasterSettings {
+    issuer: String,
+    owner: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -470,6 +489,8 @@ struct SpriteSetupOptions<'a> {
     default_base: &'a str,
     url_auth: &'a str,
     remote_config: &'a Path,
+    keymaster_issuer: Option<&'a str>,
+    keymaster_owner: Option<&'a str>,
 }
 
 #[allow(dead_code)]

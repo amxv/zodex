@@ -1,7 +1,10 @@
+import { KeymasterVerifier, METADATA_PATH } from "./keymaster-resource";
+
 const COMPONENT = "zodex-cloudflare-worker";
 const HEALTH_PATH = "/health";
 const STATUS_PATH = "/status";
 const MCP_ROOT_PATH = "/mcp/";
+const MCP_METADATA_PATH = `${METADATA_PATH}/mcp`;
 const RETRYABLE_HEALTH_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const HEALTH_RETRY_DELAYS_MS = [0, 250, 750, 1500];
 const WARMUP_TIMEOUTS_MS = [1500, 3000, 6000];
@@ -31,6 +34,18 @@ export async function handleRequest(request, env, dependencies = {}) {
     return proxyHealthWithRetry(request, env, fetchImpl, sleepImpl);
   }
 
+  // MCP clients sign in with keymaster OAuth. Only a verified access token for
+  // this Worker's own /mcp URL reaches the Sprite, and the Sprite capability key
+  // is added here from a Worker secret; clients never see it.
+  const keymaster = dependencies.keymaster ?? keymasterFor(env, url.origin);
+  if (!keymaster || (route.kind === "mcp" && !env.SPRITE_MCP_KEY)) {
+    return json({ error: "authorization_unconfigured" }, 503, env);
+  }
+  const gated = await keymaster.gate(request);
+  if (gated instanceof Response) {
+    return gated;
+  }
+
   await warmSprite(env, fetchImpl, sleepImpl);
   return proxyMcpOnce(request, env, route.upstreamPath, fetchImpl);
 }
@@ -42,6 +57,10 @@ export function resolveRoute(pathname) {
 
   if (pathname === HEALTH_PATH) {
     return { kind: "health", upstreamPath: HEALTH_PATH };
+  }
+
+  if (pathname === METADATA_PATH || pathname === MCP_METADATA_PATH) {
+    return { kind: "metadata" };
   }
 
   if (pathname === "/mcp" || pathname === MCP_ROOT_PATH) {
@@ -62,11 +81,37 @@ function workerStatus(env) {
       component: COMPONENT,
       build: env.ZODEX_WORKER_BUILD ?? "unknown",
       spriteOrigin: env.SPRITE_ORIGIN ?? null,
-      routes: ["/", STATUS_PATH, HEALTH_PATH, "/mcp", MCP_ROOT_PATH],
+      authorizationServer: env.KEYMASTER_ISSUER || null,
+      routes: ["/", STATUS_PATH, HEALTH_PATH, "/mcp", MCP_ROOT_PATH, METADATA_PATH, MCP_METADATA_PATH],
     },
     200,
     env,
   );
+}
+
+const verifiers = new Map();
+
+// The protected resource is this Worker's own /mcp URL, so a token issued for
+// another server, or for another hostname of this Worker, is refused.
+export function keymasterFor(env, origin) {
+  const cacheKey = [env.KEYMASTER_ISSUER, env.KEYMASTER_OWNER_SUBJECT, origin].join("\n");
+  if (!verifiers.has(cacheKey)) {
+    let verifier = null;
+    try {
+      verifier = new KeymasterVerifier({
+        issuer: String(env.KEYMASTER_ISSUER ?? ""),
+        resource: `${origin}/mcp`,
+        ownerSubject: String(env.KEYMASTER_OWNER_SUBJECT ?? ""),
+      });
+    } catch {
+      verifier = null;
+    }
+    if (verifiers.size >= 8) {
+      verifiers.clear();
+    }
+    verifiers.set(cacheKey, verifier);
+  }
+  return verifiers.get(cacheKey);
 }
 
 async function proxyHealthWithRetry(request, env, fetchImpl, sleepImpl) {
@@ -134,16 +179,18 @@ async function warmSprite(env, fetchImpl, sleepImpl) {
 }
 
 async function proxyMcpOnce(request, env, upstreamPath, fetchImpl) {
-  const incomingUrl = new URL(request.url);
-
   try {
-    const upstreamUrl = buildUpstreamUrl(env, upstreamPath, incomingUrl.search);
+    // The client's query string is dropped; the Sprite only sees its own key.
+    const upstreamUrl = buildUpstreamUrl(env, upstreamPath);
+    upstreamUrl.searchParams.set("key", env.SPRITE_MCP_KEY);
+    const headers = forwardedHeaders(request);
+    headers.delete("authorization");
     const response = await fetchWithTimeout(
       fetchImpl,
       upstreamUrl,
       {
         method: request.method,
-        headers: forwardedHeaders(request),
+        headers,
         body: shouldSendBody(request.method) ? request.body : undefined,
         redirect: "manual",
         duplex: shouldSendBody(request.method) ? "half" : undefined,

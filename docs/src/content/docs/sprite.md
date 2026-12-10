@@ -25,7 +25,8 @@ You need:
 - the Zodex operator CLI on Apple Silicon macOS or Linux (x86_64/aarch64);
 - the Sprite CLI, authenticated to the account/org that will own the Sprite;
 - two user-owned GitHub Apps for the repositories ChatGPT should access;
-- a Wrangler-capable operator environment (`wrangler`, `bunx`, or `npx`) for the Cloudflare Worker.
+- a Wrangler-capable operator environment (`wrangler`, `bunx`, or `npx`) for the Cloudflare Worker;
+- a [keymaster](https://keymaster.ashray.xyz) authorization server, which signs ChatGPT in to the Worker with OAuth.
 
 Most OpenAI paid plans support custom MCP servers.
 
@@ -96,10 +97,11 @@ zodex sprite setup \
   --reader-pem /absolute/path/to/reader.pem \
   --publisher-app-id <writer-app-id> \
   --publisher-client-id <writer-client-id> \
-  --publisher-pem /absolute/path/to/writer.pem
+  --publisher-pem /absolute/path/to/writer.pem \
+  --keymaster-issuer https://api.keymaster.example.com
 ```
 
-If the Sprite belongs to a non-default org, add `--org <org-name>`.
+If the Sprite belongs to a non-default org, add `--org <org-name>`. `--keymaster-owner` sets the keymaster owner subject when it is not `owner`. Setup checks the keymaster settings before changing anything, and remembers them for later deploys.
 
 Before remote mutation, setup validates both App identities/installations, checks the reader's repository access, checks the writer permissions, and preflights Device Flow. It then installs only the guest runtime, configures reader/publisher isolation, reconciles Sprite Services, makes the raw Sprite wake origin public, verifies the runtime, and brings up the Worker.
 
@@ -137,17 +139,14 @@ zodex sprite proxy verify --sprite zodex-dev
 zodex sprite connect --sprite zodex-dev
 ```
 
-`connect` validates the registered Worker, reads the remote MCP key deliberately, and copies the full secret endpoint to the clipboard. Use `--show-url` only when you intentionally want the capability URL printed.
+`connect` validates the registered Worker and its keymaster sign-in, then prints the MCP URL and copies it to the clipboard. The URL holds no secret. List it as a resource in keymaster first.
 
 In ChatGPT web:
 
 1. enable Developer Mode for custom apps in **Settings → Apps** (or the workspace equivalent);
-2. create a custom app;
-3. paste the endpoint from `zodex sprite connect`;
-4. do not copy the embedded Zodex key into an unrelated authentication field;
-5. scan the tools, confirm `exec_command`, `write_stdin`, and `apply_patch`, then create the app.
-
-OpenAI's current custom-app guide documents OAuth when authentication is used but does not document a static custom-header/API-key field. Zodex therefore keeps its current secret query capability in the endpoint URL.
+2. create a custom app with the URL from `zodex sprite connect` and **Authentication: OAuth**, leaving the client ID and secret empty;
+3. sign in to keymaster with your passkey when ChatGPT opens it, and approve ChatGPT for this Sprite;
+4. scan the tools, confirm `exec_command`, `write_stdin`, and `apply_patch`, then create the app.
 
 ## 6. Work normally
 
@@ -183,9 +182,9 @@ zodex sprite upgrade --sprite zodex-dev
 
 ## Security notes
 
-- The raw Sprite origin is public for wake/origin reachability, but `/mcp` still rejects a missing or wrong Zodex key.
-- The capability URL is encrypted in transit by HTTPS; the risk is that a full URL containing a secret can leak through terminal history, logs, screenshots, or copied text. Treat the whole URL as a secret.
-- Routine status, health, logs, and proxy diagnostics redact the MCP key. `zodex sprite connect` is the deliberate reveal/copy path.
+- ChatGPT reaches the Worker only with a keymaster access token for that Worker's own URL. Revoke it on keymaster's connections page; a current token stops working within an hour.
+- The raw Sprite origin is public for wake/origin reachability, but its `/mcp` still rejects a missing or wrong Zodex key. The key lives only in the Sprite config and the Worker's `SPRITE_MCP_KEY` secret, never in a client configuration.
+- Routine status, health, logs, and proxy diagnostics redact the MCP key.
 - The writer PEM stays owned by `zodex-publisher` and must remain unreadable by `zodex-agent`.
 
 ## Next guides

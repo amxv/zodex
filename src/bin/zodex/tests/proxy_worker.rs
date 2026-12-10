@@ -17,15 +17,91 @@
             "https://zodex.example.sprites.app",
             "zodex-dev-1234567890",
             "0.3.1-testbuild",
+            &test_keymaster(),
         )
         .expect("render");
         assert!(rendered.contains("https://zodex.example.sprites.app"));
         assert!(rendered.contains("zodex-dev-1234567890"));
         assert!(rendered.contains("0.3.1-testbuild"));
-        assert!(!rendered.contains("__SPRITE_ORIGIN__"));
-        assert!(!rendered.contains("__WORKER_NAME__"));
-        assert!(!rendered.contains("__ZODEX_WORKER_BUILD__"));
+        assert!(rendered.contains("\"KEYMASTER_ISSUER\": \"https://api.keymaster.example.com\""));
+        assert!(rendered.contains("\"KEYMASTER_OWNER_SUBJECT\": \"owner\""));
+        assert!(!rendered.contains("__"));
         assert!(!rendered.contains("DOCS_ORIGIN"));
+        assert!(!rendered.contains("SPRITE_MCP_KEY"));
+    }
+
+    fn test_keymaster() -> KeymasterSettings {
+        KeymasterSettings {
+            issuer: "https://api.keymaster.example.com".to_string(),
+            owner: "owner".to_string(),
+        }
+    }
+
+    #[test]
+    fn keymaster_settings_prefer_flags_then_registry_and_reject_bad_values() {
+        let registered = OperatorSpriteProxyRecord {
+            cloudflare_account_id: "acct".to_string(),
+            worker_name: "zodex-dev".to_string(),
+            worker_url: "https://zodex-dev.example.workers.dev".to_string(),
+            worker_version: "v1".to_string(),
+            worker_build: "build".to_string(),
+            deployed_at: "2026-12-11T00:00:00Z".to_string(),
+            keymaster: Some(KeymasterSettings {
+                issuer: "https://registered.example.com".to_string(),
+                owner: "me".to_string(),
+            }),
+        };
+        let from_registry = resolve_keymaster_settings(None, None, Some(&registered)).expect("registry");
+        assert_eq!(from_registry.issuer, "https://registered.example.com");
+        assert_eq!(from_registry.owner, "me");
+        let from_flag =
+            resolve_keymaster_settings(Some("https://api.keymaster.example.com"), None, Some(&registered))
+                .expect("flag");
+        assert_eq!(from_flag.issuer, "https://api.keymaster.example.com");
+        assert_eq!(from_flag.owner, "me");
+        assert_eq!(
+            resolve_keymaster_settings(Some("https://api.keymaster.example.com"), None, None)
+                .expect("default owner")
+                .owner,
+            "owner"
+        );
+        let missing = resolve_keymaster_settings(None, None, None).expect_err("issuer required");
+        assert!(missing.to_string().contains("--keymaster-issuer"));
+        for issuer in [
+            "http://api.keymaster.example.com",
+            "https://api.keymaster.example.com/",
+            "https://api.keymaster.example.com/oauth",
+            "https://API.keymaster.example.com",
+        ] {
+            assert!(resolve_keymaster_settings(Some(issuer), None, None).is_err(), "{issuer}");
+        }
+        for owner in ["", "two words", "quote\"d"] {
+            assert!(
+                resolve_keymaster_settings(Some("https://api.keymaster.example.com"), Some(owner), None)
+                    .is_err(),
+                "{owner}"
+            );
+        }
+    }
+
+    #[test]
+    fn worker_metadata_must_name_this_worker_and_the_registered_issuer() {
+        let keymaster = test_keymaster();
+        let base = "https://zodex-dev.example.workers.dev";
+        let good = r#"{"resource":"https://zodex-dev.example.workers.dev/mcp","authorization_servers":["https://api.keymaster.example.com"]}"#;
+        check_worker_resource_metadata(good, base, &keymaster).expect("matching metadata");
+        let other_resource = r#"{"resource":"https://other.example.workers.dev/mcp","authorization_servers":["https://api.keymaster.example.com"]}"#;
+        assert!(check_worker_resource_metadata(other_resource, base, &keymaster).is_err());
+        let other_issuer = r#"{"resource":"https://zodex-dev.example.workers.dev/mcp","authorization_servers":["https://evil.example.com"]}"#;
+        assert!(check_worker_resource_metadata(other_issuer, base, &keymaster).is_err());
+    }
+
+    #[test]
+    fn sprite_mcp_url_is_the_worker_mcp_path_without_secrets() {
+        assert_eq!(
+            sprite_mcp_url("https://worker.example.workers.dev/").expect("url"),
+            "https://worker.example.workers.dev/mcp"
+        );
     }
 
     #[test]
@@ -99,12 +175,26 @@
             &resolution,
             "zodex-dev-1234567890",
             &build,
+            &test_keymaster(),
+            "sprite-key-value",
         )
         .expect("materialize");
         assert!(dir.path().join("src/index.js").is_file());
+        assert!(dir.path().join("src/keymaster-resource.ts").is_file());
         let rendered = fs::read_to_string(config).expect("config");
         assert!(rendered.contains(&build));
         assert!(rendered.contains("https://dev.example.sprites.app"));
+        assert!(!rendered.contains("sprite-key-value"));
+        let secrets_path = dir.path().join(PROXY_SECRETS_FILE);
+        let secrets: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&secrets_path).expect("secrets")).expect("json");
+        assert_eq!(secrets, serde_json::json!({"SPRITE_MCP_KEY": "sprite-key-value"}));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::metadata(&secrets_path).expect("metadata").permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
     }
 
     #[test]

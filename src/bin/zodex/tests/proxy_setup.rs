@@ -444,6 +444,10 @@ esac
             worker_version: "v1".to_string(),
             worker_build: "0.3.1-build".to_string(),
             deployed_at: "2026-08-17T01:00:00Z".to_string(),
+            keymaster: Some(super::KeymasterSettings {
+                issuer: "https://api.keymaster.example.com".to_string(),
+                owner: "owner".to_string(),
+            }),
         };
         let mut registry = OperatorSpriteRegistry::default();
         super::update_operator_sprite_setup_record(
@@ -496,6 +500,10 @@ esac
                 worker_version: "worker-version-safe".to_string(),
                 worker_build: "worker-build-safe".to_string(),
                 deployed_at: "2026-08-17T03:00:00Z".to_string(),
+                keymaster: Some(super::KeymasterSettings {
+                    issuer: "https://api.keymaster.example.com".to_string(),
+                    owner: "owner".to_string(),
+                }),
             },
         );
         super::save_operator_sprite_registry_to_path(&path, &registry).expect("persist registry");
@@ -518,33 +526,6 @@ esac
     }
 
     #[test]
-    fn sprite_connect_builds_encoded_capability_url_and_hides_it_after_clipboard_success() {
-        let mut copied = String::new();
-        let presentation = super::prepare_sprite_connect_presentation(
-            "https://worker.example.workers.dev/",
-            "key with & symbols",
-            false,
-            |value| {
-                copied = value.to_string();
-                true
-            },
-        )
-        .expect("prepare connect");
-        assert!(presentation.copied_to_clipboard);
-        assert!(!presentation.print_capability_url);
-        assert_eq!(copied, presentation.capability_url);
-        let parsed = reqwest::Url::parse(&presentation.capability_url).expect("capability URL");
-        assert_eq!(parsed.path(), "/mcp");
-        assert_eq!(
-            parsed
-                .query_pairs()
-                .find(|(key, _)| key == "key")
-                .map(|(_, value)| value.into_owned()),
-            Some("key with & symbols".to_string())
-        );
-    }
-
-    #[test]
     fn sprite_connect_parses_remote_key_without_guest_python_dependency() {
         let raw = concat!(
             "bind_host = \"0.0.0.0\"\n",
@@ -558,27 +539,6 @@ esac
         let err = super::parse_remote_sprite_mcp_key("service_port = 8080\n")
             .expect_err("missing key");
         assert!(err.to_string().contains("missing api_key"));
-    }
-
-    #[test]
-    fn sprite_connect_prints_secret_only_on_explicit_show_or_clipboard_failure() {
-        let failed = super::prepare_sprite_connect_presentation(
-            "https://worker.example.workers.dev",
-            "secret",
-            false,
-            |_| false,
-        )
-        .expect("failed clipboard presentation");
-        assert!(failed.print_capability_url);
-
-        let shown = super::prepare_sprite_connect_presentation(
-            "https://worker.example.workers.dev",
-            "secret",
-            true,
-            |_| true,
-        )
-        .expect("show URL presentation");
-        assert!(shown.print_capability_url);
     }
 
     #[test]

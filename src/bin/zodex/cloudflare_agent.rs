@@ -220,6 +220,13 @@ fn run_wrangler_deploy_attempt(
         "--config".to_string(),
         config_path.display().to_string(),
     ]);
+    let secrets_path = project_dir.join(PROXY_SECRETS_FILE);
+    if secrets_path.is_file() {
+        args.extend([
+            "--secrets-file".to_string(),
+            secrets_path.display().to_string(),
+        ]);
+    }
 
     let mut command = Command::new(&deploy.program);
     command
@@ -427,6 +434,7 @@ fn verify_deployed_proxy(url: &str, resolution: &ProxyOriginResolution, expected
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn deploy_proxy_with_cloudflare_flow(
     resolution: &ProxyOriginResolution,
     worker_name: &str,
@@ -435,6 +443,7 @@ fn deploy_proxy_with_cloudflare_flow(
     config_path: &Path,
     deploy: &ProxyDeployCommandSpec,
     requested_account: Option<&str>,
+    keymaster: &KeymasterSettings,
 ) -> Result<CloudflareDeployOutcome> {
     let existing_proxy = registered_proxy_for_resolution(resolution)?;
     let registered_account_id = existing_proxy
@@ -456,6 +465,7 @@ fn deploy_proxy_with_cloudflare_flow(
     match &outcome {
         CloudflareDeployOutcome::Permanent(permanent) => {
             verify_deployed_proxy(&permanent.worker_url, resolution, worker_build)?;
+            verify_worker_keymaster(&permanent.worker_url, keymaster)?;
             if let Some(sprite) = resolution.sprite.as_ref() {
                 save_operator_sprite_proxy_record(
                     sprite,
@@ -466,6 +476,7 @@ fn deploy_proxy_with_cloudflare_flow(
                         worker_version: permanent.metadata.version_id.clone(),
                         worker_build: worker_build.to_string(),
                         deployed_at: format_epoch_seconds_rfc3339(current_epoch_seconds()?)?,
+                        keymaster: Some(keymaster.clone()),
                     },
                 )?;
             } else {
@@ -482,6 +493,8 @@ fn deploy_proxy_with_cloudflare_flow(
             println!("worker-url: {}", permanent.worker_url);
             println!("worker-version: {}", permanent.metadata.version_id);
             println!("worker-build: {worker_build}");
+            println!("keymaster-issuer: {}", keymaster.issuer);
+            println!("mcp-url: {}", sprite_mcp_url(&permanent.worker_url)?);
             if let Some(version) = permanent.metadata.wrangler_version.as_deref() {
                 println!("wrangler-version: {version}");
             }
@@ -507,11 +520,11 @@ fn deploy_proxy_with_cloudflare_flow(
             println!(
                 "next: claim the URL above, then run `wrangler login --use-keyring` and rerun `zodex sprite proxy deploy` to register a permanent deployment"
             );
-            verify_deployed_proxy(&temporary.worker_url, resolution, worker_build).with_context(
-                || {
+            verify_deployed_proxy(&temporary.worker_url, resolution, worker_build)
+                .and_then(|()| verify_worker_keymaster(&temporary.worker_url, keymaster))
+                .with_context(|| {
                     "temporary Worker was deployed and its claim URL is shown above, but front-door verification failed"
-                },
-            )?;
+                })?;
             println!("proxy-deploy: temporary-awaiting-claim");
         }
     }

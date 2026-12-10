@@ -6,6 +6,7 @@ include!("dispatch.rs");
 include!("credentials.rs");
 include!("sprite_services.rs");
 include!("proxy_worker.rs");
+include!("proxy_keymaster.rs");
 include!("cloudflare_agent.rs");
 include!("sprite_connect.rs");
 include!("sprite_proxy.rs");

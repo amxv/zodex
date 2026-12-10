@@ -64,7 +64,7 @@ ChatGPT custom app
 
 The **Cloudflare Worker is the supported ChatGPT front door**. It performs idempotent wake/readiness work before forwarding to the raw Sprite origin. A dispatched MCP request is sent upstream at most once; the Worker never blindly replays a possibly side-effecting tool call.
 
-The raw Sprite URL must remain public so the Worker can wake/reach it. That does not make Zodex execution public: `/mcp` still requires the secret Zodex query capability. Users connect with `zodex sprite connect`, which validates the registered Worker and deliberately copies/reveals the capability endpoint.
+ChatGPT signs in to the Worker with keymaster OAuth. The Worker accepts only keymaster access tokens issued for its own `/mcp` URL, then adds the Sprite capability key, held as a Worker secret, to the upstream request. The raw Sprite URL must remain public so the Worker can wake/reach it. That does not make Zodex execution public: `/mcp` still requires the Zodex capability key, which no client holds. Users get the MCP URL from `zodex sprite connect`, which validates the registered Worker and its sign-in.
 
 Inside the guest, the runtime consists of:
 
@@ -116,7 +116,8 @@ Do not conflate these credentials:
 
 - OpenAI Secure MCP Tunnel runtime key — Local transport;
 - Local loopback/tunnel token — Local private MCP listener;
-- Sprite `?key=` capability — Sprite MCP authorization;
+- keymaster OAuth access token — ChatGPT to the Worker;
+- Sprite capability key — Worker to the Sprite's MCP service, held only as a Worker secret;
 - Cloudflare auth/claim state — Worker deployment;
 - reader App PEM — GitHub read path;
 - writer App PEM/tokens — publisher path;

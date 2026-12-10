@@ -4,9 +4,13 @@ const PROXY_WORKER_SOURCE: &str =
 const PROXY_WRANGLER_TEMPLATE: &str =
     include_str!("../../../services/cloudflare-proxy/wrangler.jsonc");
 const PROXY_PACKAGE_JSON: &str = include_str!("../../../services/cloudflare-proxy/package.json");
+const PROXY_KEYMASTER_SOURCE: &str =
+    include_str!("../../../services/cloudflare-proxy/src/keymaster-resource.ts");
 const PROXY_SPRITE_ORIGIN_PLACEHOLDER: &str = "__SPRITE_ORIGIN__";
 const PROXY_WORKER_NAME_PLACEHOLDER: &str = "__WORKER_NAME__";
 const PROXY_WORKER_BUILD_PLACEHOLDER: &str = "__ZODEX_WORKER_BUILD__";
+const PROXY_KEYMASTER_ISSUER_PLACEHOLDER: &str = "__KEYMASTER_ISSUER__";
+const PROXY_KEYMASTER_OWNER_PLACEHOLDER: &str = "__KEYMASTER_OWNER_SUBJECT__";
 const MAX_WORKERS_DEV_NAME_LEN: usize = 63;
 const MIN_TEMPORARY_WRANGLER_VERSION: (u64, u64, u64) = (4, 102, 0);
 
@@ -232,7 +236,7 @@ fn resolve_proxy_origin(
 
 fn proxy_worker_build_id() -> String {
     let artifact = format!(
-        "{PROXY_WORKER_SOURCE}\0{PROXY_WRANGLER_TEMPLATE}\0{PROXY_PACKAGE_JSON}"
+        "{PROXY_WORKER_SOURCE}\0{PROXY_KEYMASTER_SOURCE}\0{PROXY_WRANGLER_TEMPLATE}\0{PROXY_PACKAGE_JSON}"
     );
     let digest = zodex::local::sha256_hex(artifact.as_bytes());
     format!("{}-{}", env!("CARGO_PKG_VERSION"), &digest[..12])
@@ -303,12 +307,16 @@ fn render_proxy_wrangler_config(
     origin: &str,
     worker_name: &str,
     worker_build: &str,
+    keymaster: &KeymasterSettings,
 ) -> Result<String> {
     validate_worker_name(worker_name)?;
+    validate_keymaster_settings(keymaster)?;
     for placeholder in [
         PROXY_SPRITE_ORIGIN_PLACEHOLDER,
         PROXY_WORKER_NAME_PLACEHOLDER,
         PROXY_WORKER_BUILD_PLACEHOLDER,
+        PROXY_KEYMASTER_ISSUER_PLACEHOLDER,
+        PROXY_KEYMASTER_OWNER_PLACEHOLDER,
     ] {
         if !PROXY_WRANGLER_TEMPLATE.contains(placeholder) {
             bail!("proxy Wrangler template is missing placeholder {placeholder}");
@@ -317,7 +325,9 @@ fn render_proxy_wrangler_config(
     Ok(PROXY_WRANGLER_TEMPLATE
         .replace(PROXY_SPRITE_ORIGIN_PLACEHOLDER, origin)
         .replace(PROXY_WORKER_NAME_PLACEHOLDER, worker_name)
-        .replace(PROXY_WORKER_BUILD_PLACEHOLDER, worker_build))
+        .replace(PROXY_WORKER_BUILD_PLACEHOLDER, worker_build)
+        .replace(PROXY_KEYMASTER_ISSUER_PLACEHOLDER, &keymaster.issuer)
+        .replace(PROXY_KEYMASTER_OWNER_PLACEHOLDER, &keymaster.owner))
 }
 
 fn materialize_proxy_project(
@@ -325,15 +335,21 @@ fn materialize_proxy_project(
     resolution: &ProxyOriginResolution,
     worker_name: &str,
     worker_build: &str,
+    keymaster: &KeymasterSettings,
+    sprite_key: &str,
 ) -> Result<PathBuf> {
     let source_dir = dir.join("src");
     fs::create_dir_all(&source_dir)
         .with_context(|| format!("failed to create {}", source_dir.display()))?;
     fs::write(source_dir.join("index.js"), PROXY_WORKER_SOURCE)
         .context("failed to materialize embedded Worker source")?;
+    fs::write(source_dir.join("keymaster-resource.ts"), PROXY_KEYMASTER_SOURCE)
+        .context("failed to materialize embedded keymaster verifier")?;
     fs::write(dir.join("package.json"), PROXY_PACKAGE_JSON)
         .context("failed to materialize embedded Worker package metadata")?;
-    let config = render_proxy_wrangler_config(&resolution.origin, worker_name, worker_build)?;
+    write_proxy_worker_secrets(dir, sprite_key)?;
+    let config =
+        render_proxy_wrangler_config(&resolution.origin, worker_name, worker_build, keymaster)?;
     let config_path = dir.join("wrangler.jsonc");
     fs::write(&config_path, config)
         .context("failed to materialize embedded Wrangler configuration")?;
@@ -561,7 +577,9 @@ fn inspect_proxy_component(
     if let Some(auth) = resolution.sprite_url_auth.as_deref() {
         println!("sprite-url-auth: {auth}");
     }
-    println!("routes: /, /status, /health, /mcp, /mcp/");
+    println!(
+        "routes: /, /status, /health, /mcp, /mcp/, /.well-known/oauth-protected-resource, /.well-known/oauth-protected-resource/mcp"
+    );
     println!("mcp-dispatch: at-most-once-after-readiness");
     if let Some(proxy) = registered.as_ref() {
         println!("deployment-state: permanent-registered");
@@ -570,6 +588,10 @@ fn inspect_proxy_component(
         println!("registered-worker-version: {}", proxy.worker_version);
         println!("registered-worker-build: {}", proxy.worker_build);
         println!("registered-deployed-at: {}", proxy.deployed_at);
+        match proxy.keymaster.as_ref() {
+            Some(keymaster) => println!("keymaster-issuer: {}", keymaster.issuer),
+            None => println!("keymaster-issuer: unset (redeploy with --keymaster-issuer)"),
+        }
     } else {
         println!("deployment-state: unregistered");
     }
@@ -601,6 +623,7 @@ fn inspect_proxy_component(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn deploy_proxy_component(
     sprite: Option<&str>,
     org: Option<&str>,
@@ -608,13 +631,19 @@ fn deploy_proxy_component(
     worker_name: Option<&str>,
     cloudflare_account: Option<&str>,
     skip_verify_origin: bool,
+    keymaster_issuer: Option<&str>,
+    keymaster_owner: Option<&str>,
 ) -> Result<()> {
     let resolution = resolve_proxy_origin(sprite, org, origin)?;
+    let registered = registered_proxy_for_resolution(&resolution)?;
+    let keymaster =
+        resolve_keymaster_settings(keymaster_issuer, keymaster_owner, registered.as_ref())?;
     deploy_proxy_for_resolution(
         &resolution,
         worker_name,
         cloudflare_account,
         skip_verify_origin,
+        &keymaster,
     )?;
     Ok(())
 }
@@ -624,6 +653,7 @@ fn deploy_proxy_for_resolution(
     worker_name: Option<&str>,
     cloudflare_account: Option<&str>,
     skip_verify_origin: bool,
+    keymaster: &KeymasterSettings,
 ) -> Result<CloudflareDeployOutcome> {
     ensure_proxy_origin_is_publicly_routable(resolution)?;
     if !skip_verify_origin {
@@ -635,9 +665,17 @@ fn deploy_proxy_for_resolution(
         .or_else(|| existing_proxy.as_ref().map(|proxy| proxy.worker_name.clone()))
         .unwrap_or_else(|| derive_proxy_worker_name(resolution));
     validate_worker_name(&name)?;
+    let sprite_key = read_proxy_sprite_key(resolution)?;
     let build = proxy_worker_build_id();
     let project = tempfile::tempdir().context("failed to create temporary Worker project")?;
-    let config_path = materialize_proxy_project(project.path(), resolution, &name, &build)?;
+    let config_path = materialize_proxy_project(
+        project.path(),
+        resolution,
+        &name,
+        &build,
+        keymaster,
+        &sprite_key,
+    )?;
     let deploy = resolve_proxy_deploy_command()?;
     deploy_proxy_with_cloudflare_flow(
         resolution,
@@ -647,6 +685,7 @@ fn deploy_proxy_for_resolution(
         &config_path,
         &deploy,
         cloudflare_account,
+        keymaster,
     )
 }
 
@@ -677,16 +716,18 @@ fn verify_proxy_command(
         }
         let worker_base = worker_url.trim_end_matches('/');
         let health_status = probe_http_status(&format!("{worker_base}/health"))?;
-        let mcp_status = probe_http_status(&format!("{worker_base}/mcp"))?;
-        if health_status != 200 || !proxy_mcp_status_looks_healthy(mcp_status) {
-            bail!(
-                "Worker front door probe failed: health HTTP {health_status}, MCP HTTP {mcp_status}"
-            );
+        if health_status != 200 {
+            bail!("Worker front door probe failed: health HTTP {health_status}");
         }
+        let keymaster = registered
+            .as_ref()
+            .and_then(|proxy| proxy.keymaster.as_ref())
+            .ok_or_else(|| anyhow!(KEYMASTER_UNSET_MESSAGE))?;
+        verify_worker_keymaster(worker_base, keymaster)?;
         println!("worker-url: {worker_base}");
         println!("worker-build: {}", status.build);
         println!("worker-health-status: {health_status}");
-        println!("worker-mcp-status: {mcp_status}");
+        println!("worker-mcp-status: 401 (keymaster sign-in required)");
         println!("proxy-worker-check: ok");
     }
     Ok(())

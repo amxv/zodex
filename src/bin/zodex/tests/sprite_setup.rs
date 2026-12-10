@@ -109,6 +109,7 @@
             worker_version: "v1".to_string(),
             worker_build: "build-a".to_string(),
             deployed_at: "2026-08-17T03:00:00Z".to_string(),
+            keymaster: None,
         };
         let resolution = ProxyOriginResolution {
             origin: "https://dev.example.sprites.app".to_string(),

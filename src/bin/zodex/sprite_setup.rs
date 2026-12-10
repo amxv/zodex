@@ -131,6 +131,17 @@ async fn preflight_sprite_setup(options: &SpriteSetupOptions<'_>) -> Result<(u64
 }
 
 async fn sprite_setup(options: SpriteSetupOptions<'_>) -> Result<()> {
+    // Resolve sign-in settings before changing anything on the Sprite.
+    let registered_proxy = load_operator_sprite_record(&ResolvedSprite {
+        name: options.sprite.to_string(),
+        org: options.org.map(str::to_string),
+    })?
+    .and_then(|record| record.proxy);
+    let keymaster = resolve_keymaster_settings(
+        options.keymaster_issuer,
+        options.keymaster_owner,
+        registered_proxy.as_ref(),
+    )?;
     let (reader_installation_id, publisher_installation_id) =
         preflight_sprite_setup(&options).await?;
     println!("sprite-setup-preflight: ok");
@@ -205,13 +216,15 @@ async fn sprite_setup(options: SpriteSetupOptions<'_>) -> Result<()> {
     println!("sprite-setup-runtime: ready");
 
     let resolution = resolve_proxy_origin(Some(options.sprite), options.org, None)?;
+    let registered_keymaster = registered_proxy.as_ref().and_then(|proxy| proxy.keymaster.as_ref());
     let (worker_url, claim_required) = if let Some(worker_url) =
         verified_current_registered_proxy_url(&resolution)?
+            .filter(|_| registered_keymaster == Some(&keymaster))
     {
         println!("proxy-deploy: skipped-current-registered-worker");
         (worker_url, false)
     } else {
-        let deployment = match deploy_proxy_for_resolution(&resolution, None, None, false) {
+        let deployment = match deploy_proxy_for_resolution(&resolution, None, None, false, &keymaster) {
             Ok(deployment) => deployment,
             Err(error) => {
                 eprintln!("sprite-setup: partial-runtime-ready-worker-incomplete");
@@ -226,10 +239,16 @@ async fn sprite_setup(options: SpriteSetupOptions<'_>) -> Result<()> {
         }
     };
     let key = read_remote_sprite_mcp_key(options.sprite, options.org, options.remote_config)?;
-    if let Err(error) = verify_worker_mcp_contract(&worker_url, &key).await {
+    if let Err(error) = verify_sprite_mcp_contract(&origin, &key).await {
         eprintln!("sprite-setup: partial-runtime-and-worker-ready-mcp-contract-failed");
         return Err(error);
     }
+    if let Err(error) = verify_worker_keymaster(&worker_url, &keymaster) {
+        eprintln!("sprite-setup: partial-runtime-and-worker-ready-sign-in-check-failed");
+        return Err(error);
+    }
+    println!("mcp-url: {}", sprite_mcp_url(&worker_url)?);
+    println!("sign-in: keymaster at {} (list the MCP URL as a keymaster resource)", keymaster.issuer);
     if claim_required {
         println!("sprite-setup: runtime-ready-worker-live-claim-required");
     } else {
@@ -319,6 +338,14 @@ async fn sprite_upgrade(
     };
     let embedded_build = proxy_worker_build_id();
     if proxy.worker_build != embedded_build {
+        let Some(keymaster) = proxy.keymaster.clone() else {
+            println!("proxy-update-required: the Worker now signs in MCP clients with keymaster");
+            println!(
+                "next: run `zodex sprite proxy deploy --sprite {sprite} --keymaster-issuer <url>`"
+            );
+            println!("sprite-upgrade: runtime-complete-proxy-update-required");
+            return Ok(());
+        };
         if permanent_cloudflare_auth_available(proxy)? {
             println!("proxy-update: embedded Worker changed; redeploying with registered permanent account");
             let resolution = resolve_proxy_origin(Some(sprite), org, None)?;
@@ -327,6 +354,7 @@ async fn sprite_upgrade(
                 Some(&proxy.worker_name),
                 Some(&proxy.cloudflare_account_id),
                 false,
+                &keymaster,
             ) {
                 eprintln!("sprite-upgrade: runtime-complete-proxy-update-failed");
                 return Err(error.context(

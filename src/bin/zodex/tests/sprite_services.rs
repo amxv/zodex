@@ -1,6 +1,7 @@
     use super::{
         Commands, GithubYoloAgentGitStatus, MAX_GITHUB_ERROR_DETAIL_CHARS,
         OPERATOR_SPRITES_REGISTRY_VERSION,
+        KeymasterSettings, OperatorSpriteProxyRecord, PROXY_SECRETS_FILE,
         OperatorSpriteRecord, OperatorSpriteRegistry, PUBLISHER_SERVICE_LABEL, ProxyCommand,
         ProxyOriginResolution, ProxyWorkerStatus, PushGrantRecord,
         ResolvedSprite, SPRITE_MAIN_SERVICE_LABEL, SpriteCommand, SpriteGithubCommand,
@@ -14,7 +15,8 @@
         github_mode_expired,
         github_default_agent_git_repair_script,
         github_yolo_agent_git_inspect_script, github_yolo_agent_git_repair_script,
-        derive_proxy_worker_name,
+        check_worker_resource_metadata, derive_proxy_worker_name, resolve_keymaster_settings,
+        sprite_mcp_url,
         materialize_proxy_project,
         merge_github_yolo_mode_records, normalize_github_repo, normalize_github_repos,
         normalize_proxy_origin, parse_sprite_info, parse_wrangler_deploy_output, parse_wrangler_version,
@@ -84,24 +86,46 @@
             } if sprite == "dev"
         ));
 
-        let connect = Cli::try_parse_from([
-            "zodex",
-            "sprite",
-            "connect",
-            "--sprite",
-            "dev",
-            "--show-url",
-        ])
-        .expect("Sprite connect syntax should parse");
+        let connect = Cli::try_parse_from(["zodex", "sprite", "connect", "--sprite", "dev"])
+            .expect("Sprite connect syntax should parse");
         assert!(matches!(
             connect.command,
             Commands::Sprite {
                 command: SpriteCommand::Connect {
                     sprite: Some(ref sprite),
-                    show_url: true,
                     ..
                 }
             } if sprite == "dev"
+        ));
+        assert!(
+            Cli::try_parse_from(["zodex", "sprite", "connect", "--show-url"]).is_err(),
+            "the MCP URL holds no secret, so there is nothing to reveal"
+        );
+
+        let keymaster = Cli::try_parse_from([
+            "zodex",
+            "sprite",
+            "proxy",
+            "deploy",
+            "--sprite",
+            "dev",
+            "--keymaster-issuer",
+            "https://api.keymaster.example.com",
+            "--keymaster-owner",
+            "owner",
+        ])
+        .expect("keymaster flags should parse");
+        assert!(matches!(
+            keymaster.command,
+            Commands::Sprite {
+                command: SpriteCommand::Proxy {
+                    command: ProxyCommand::Deploy {
+                        keymaster_issuer: Some(ref issuer),
+                        keymaster_owner: Some(ref owner),
+                        ..
+                    }
+                }
+            } if issuer == "https://api.keymaster.example.com" && owner == "owner"
         ));
 
         let github = Cli::try_parse_from([

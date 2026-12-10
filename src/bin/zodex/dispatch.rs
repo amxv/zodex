@@ -35,6 +35,8 @@ pub(crate) async fn run() -> Result<()> {
                     default_base,
                     url_auth,
                     remote_config,
+                    keymaster_issuer,
+                    keymaster_owner,
                 } => {
                     sprite_setup(SpriteSetupOptions {
                         sprite: &sprite,
@@ -48,6 +50,8 @@ pub(crate) async fn run() -> Result<()> {
                         default_base: &default_base,
                         url_auth: &url_auth,
                         remote_config: Path::new(&remote_config),
+                        keymaster_issuer: keymaster_issuer.as_deref(),
+                        keymaster_owner: keymaster_owner.as_deref(),
                     })
                     .await?;
                 }
@@ -135,12 +139,8 @@ pub(crate) async fn run() -> Result<()> {
                     let resolved = resolve_remote_sprite(sprite.as_deref(), org.as_deref())?;
                     restart_sprite_services(&resolved.name, resolved.org.as_deref())?;
                 }
-                SpriteCommand::Connect {
-                    sprite,
-                    org,
-                    show_url,
-                } => {
-                    connect_sprite(sprite.as_deref(), org.as_deref(), show_url)?;
+                SpriteCommand::Connect { sprite, org } => {
+                    connect_sprite(sprite.as_deref(), org.as_deref())?;
                 }
                 SpriteCommand::Proxy { command } => {
                     handle_proxy_command(command)?;
@@ -180,6 +180,8 @@ fn handle_proxy_command(command: ProxyCommand) -> Result<()> {
             worker_name,
             cloudflare_account,
             skip_verify_origin,
+            keymaster_issuer,
+            keymaster_owner,
         } => deploy_proxy_component(
             sprite.as_deref(),
             org.as_deref(),
@@ -187,6 +189,8 @@ fn handle_proxy_command(command: ProxyCommand) -> Result<()> {
             worker_name.as_deref(),
             cloudflare_account.as_deref(),
             skip_verify_origin,
+            keymaster_issuer.as_deref(),
+            keymaster_owner.as_deref(),
         ),
         ProxyCommand::Verify {
             sprite,

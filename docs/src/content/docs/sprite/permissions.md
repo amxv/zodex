@@ -96,4 +96,4 @@ Both PR publishing and direct/YOLO bundle submission use the same default **128 
 
 ## The MCP URL is a different credential
 
-The secret `?key=` endpoint created by `zodex sprite connect` authorizes the Zodex MCP service. It is not a GitHub token, a Sprite management token, or a Cloudflare credential. Keep these boundaries separate when diagnosing access failures.
+ChatGPT reaches the Zodex MCP service with a keymaster OAuth access token for the Worker's URL, and the Worker then uses the Sprite capability key. Neither is a GitHub token, a Sprite management token, or a Cloudflare credential. Keep these boundaries separate when diagnosing access failures.

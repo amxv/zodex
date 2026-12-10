@@ -111,4 +111,4 @@ A checkpoint is a recovery aid, not a substitute for inspecting active work/proc
 zodex sprite connect --sprite dev
 ```
 
-This verifies the registered permanent Worker/build/origin before deliberately revealing/copying the secret MCP capability URL.
+This verifies the registered permanent Worker, its build, origin and keymaster sign-in, then prints and copies the MCP URL. The URL holds no secret.

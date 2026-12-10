@@ -98,11 +98,11 @@ Install/provide a supported Node/Wrangler environment or make `wrangler`, `bunx`
 zodex sprite connect --sprite dev
 ```
 
-If the Worker is current/reachable, this copies the secret capability URL. Use `--show-url` only when you want it printed.
+If the Worker is current/reachable and names your keymaster, this prints and copies the MCP URL.
 
-If ChatGPT sees no tools, check:
+If ChatGPT cannot sign in, check that keymaster lists the MCP URL as a resource and that `zodex sprite proxy verify` passes. If ChatGPT sees no tools, check:
 
-- the app endpoint came from `zodex sprite connect`;
+- the app endpoint came from `zodex sprite connect` and uses OAuth;
 - Developer Mode/custom apps are enabled for the account/workspace;
 - current plan/workspace policy supports the required MCP behavior;
 - tools were rescanned after endpoint changes.

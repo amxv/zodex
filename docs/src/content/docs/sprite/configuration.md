@@ -30,13 +30,7 @@ api_key = "<secret-capability-key>"
 
 There is no in-guest public TLS configuration in the current runtime. The Sprite edge terminates public HTTPS; the Cloudflare Worker uses that public edge as its wake/origin path.
 
-`api_key` is the secret used in the ChatGPT capability endpoint:
-
-```text
-https://<worker>.workers.dev/mcp?key=<secret>
-```
-
-Treat the full URL as a secret. Routine Zodex status/log/health commands redact it; use `zodex sprite connect` when you intentionally need the endpoint.
+`api_key` is the Sprite capability key. Only the Cloudflare Worker uses it: `zodex sprite proxy deploy` uploads it as the Worker's `SPRITE_MCP_KEY` secret, and the Worker adds it to requests it forwards after verifying a keymaster access token. ChatGPT never sees it; it connects to `https://<worker>.workers.dev/mcp` with OAuth. After rotating the key, rerun `zodex sprite proxy deploy` so the Worker holds the new one. Routine Zodex status/log/health commands redact it.
 
 ## Session and command limits
 

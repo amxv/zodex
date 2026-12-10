@@ -189,7 +189,7 @@ async fn post_worker_mcp(
         .json(&body)
         .send()
         .await
-        .map_err(|_| anyhow!("Worker MCP request failed; capability URL suppressed"))?;
+        .map_err(|_| anyhow!("Sprite MCP request failed; capability URL suppressed"))?;
     let status = response.status();
     let content_type = response
         .headers()
@@ -199,9 +199,9 @@ async fn post_worker_mcp(
     let text = response
         .text()
         .await
-        .map_err(|_| anyhow!("Worker MCP response could not be read"))?;
+        .map_err(|_| anyhow!("Sprite MCP response could not be read"))?;
     if !status.is_success() {
-        bail!("Worker MCP request returned HTTP {status}");
+        bail!("Sprite MCP request returned HTTP {status}");
     }
     parse_worker_mcp_response(content_type.as_deref(), &text, expected_id.as_ref())
 }
@@ -216,7 +216,7 @@ fn parse_worker_mcp_response(
         .is_some_and(|value| value.trim().eq_ignore_ascii_case("text/event-stream"));
 
     if !is_event_stream {
-        return serde_json::from_str(body).context("Worker MCP response was not valid JSON");
+        return serde_json::from_str(body).context("Sprite MCP response was not valid JSON");
     }
 
     let mut data_lines = Vec::new();
@@ -251,13 +251,20 @@ fn parse_worker_mcp_response(
     }
 
     if saw_json_message {
-        bail!("Worker MCP event stream did not contain the expected JSON-RPC response");
+        bail!("Sprite MCP event stream did not contain the expected JSON-RPC response");
     }
-    bail!("Worker MCP event stream did not contain a JSON-RPC response")
+    bail!("Sprite MCP event stream did not contain a JSON-RPC response")
 }
 
-async fn verify_worker_mcp_contract(worker_url: &str, key: &str) -> Result<()> {
-    let capability_url = build_sprite_connect_url(worker_url, key)?;
+/// Runs the MCP handshake against the Sprite's own edge with its capability key.
+/// The Worker in front of it requires a keymaster token, which the operator CLI
+/// does not hold; `verify_worker_keymaster` covers that layer.
+async fn verify_sprite_mcp_contract(origin: &str, key: &str) -> Result<()> {
+    let mut url = Url::parse(origin).context("failed to parse Sprite origin")?;
+    url.set_path("/mcp/");
+    url.set_query(None);
+    url.query_pairs_mut().append_pair("key", key);
+    let capability_url = url.to_string();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()
@@ -284,7 +291,7 @@ async fn verify_worker_mcp_contract(worker_url: &str, key: &str) -> Result<()> {
         .and_then(serde_json::Value::as_str)
         != Some(MCP_COMPAT_PROTOCOL_VERSION)
     {
-        bail!("Worker MCP initialize compatibility contract drifted");
+        bail!("Sprite MCP initialize compatibility contract drifted");
     }
 
     let listed = post_worker_mcp(
@@ -344,12 +351,18 @@ async fn verify_sprite_end_to_end_health(
     let status = proxy_worker_status(&proxy.worker_url).context("Worker layer failed")?;
     validate_sprite_connect_worker(&status, &proxy_worker_build_id(), &origin)?;
     println!("health-worker: ok ({})", proxy.worker_url);
+    let keymaster = proxy
+        .keymaster
+        .as_ref()
+        .ok_or_else(|| anyhow!(KEYMASTER_UNSET_MESSAGE))?;
+    verify_worker_keymaster(&proxy.worker_url, keymaster).context("Worker sign-in layer failed")?;
+    println!("health-worker-keymaster: ok ({})", keymaster.issuer);
     let key = read_remote_sprite_mcp_key(
         &resolved.name,
         resolved.org.as_deref(),
         Path::new(&record.remote_config),
     )?;
-    verify_worker_mcp_contract(&proxy.worker_url, &key)
+    verify_sprite_mcp_contract(&origin, &key)
         .await
         .context("MCP contract layer failed")?;
     println!("health-mcp-contract: ok");
