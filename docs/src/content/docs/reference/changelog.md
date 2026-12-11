@@ -8,7 +8,7 @@ summary: "Version-by-version changes across the Zodex CLI, Sprite runtime/workfl
 
 This changelog tracks code and product changes in zodex. It intentionally skips docs-site-only updates.
 
-## 1.3.0 - Unreleased
+## 1.3.0 - 2026-12-11
 
 - **Breaking (Sprite):** `--keymaster-issuer` is renamed `--keymaster-url`, and `--keymaster-owner` is removed: keymaster 0.2.0 has one fixed owner. The Sprite Worker reads `KEYMASTER_URL` and no longer has `KEYMASTER_ISSUER` or `KEYMASTER_OWNER_SUBJECT`. Registered Workers keep their saved keymaster URL.
 - There is nothing to register in keymaster: approving the first connection adds the Worker's MCP URL.
