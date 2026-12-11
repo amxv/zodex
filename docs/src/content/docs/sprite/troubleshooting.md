@@ -100,7 +100,7 @@ zodex sprite connect --sprite dev
 
 If the Worker is current/reachable and names your keymaster, this prints and copies the MCP URL.
 
-If ChatGPT cannot sign in, check that keymaster lists the MCP URL as a resource and that `zodex sprite proxy verify` passes. If ChatGPT sees no tools, check:
+If ChatGPT cannot sign in, check that `zodex sprite proxy verify` passes and that you approved the Worker's MCP URL on keymaster (it is listed under **Connections**). If ChatGPT sees no tools, check:
 
 - the app endpoint came from `zodex sprite connect` and uses OAuth;
 - Developer Mode/custom apps are enabled for the account/workspace;

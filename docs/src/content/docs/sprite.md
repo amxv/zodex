@@ -139,7 +139,7 @@ zodex sprite proxy verify --sprite zodex-dev
 zodex sprite connect --sprite zodex-dev
 ```
 
-`connect` validates the registered Worker and its keymaster sign-in, then prints the MCP URL and copies it to the clipboard. The URL holds no secret. List it as a resource in keymaster first.
+`connect` validates the registered Worker and its keymaster sign-in, then prints the MCP URL and copies it to the clipboard. The URL holds no secret. Nothing is registered in keymaster: the first connection asks you to approve the Worker as a new server.
 
 In ChatGPT web:
 

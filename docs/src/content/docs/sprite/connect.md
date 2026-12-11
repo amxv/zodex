@@ -96,7 +96,7 @@ zodex sprite connect --sprite dev
 
 `connect` requires a current registered Worker, validates that it points to the selected Sprite origin and names your keymaster, prints the MCP URL (`https://<worker>.workers.dev/mcp`) and copies it to the clipboard.
 
-Add that URL to keymaster's resources (`KEYMASTER_RESOURCES_JSON`) before connecting; keymaster refuses to issue tokens for servers it does not list.
+Nothing is registered in keymaster. The first time you connect, keymaster's consent page marks the URL **New server**; approving it adds the server.
 
 ## Add the custom app in ChatGPT
 
