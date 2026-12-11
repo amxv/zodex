@@ -98,10 +98,10 @@ zodex sprite setup \
   --publisher-app-id <writer-app-id> \
   --publisher-client-id <writer-client-id> \
   --publisher-pem /absolute/path/to/writer.pem \
-  --keymaster-issuer https://api.keymaster.example.com
+  --keymaster-url https://api.keymaster.example.com
 ```
 
-If the Sprite belongs to a non-default org, add `--org <org-name>`. `--keymaster-owner` sets the keymaster owner subject when it is not `owner`. Setup checks the keymaster settings before changing anything, and remembers them for later deploys.
+If the Sprite belongs to a non-default org, add `--org <org-name>`. Setup checks the keymaster URL before changing anything, and remembers it for later deploys.
 
 Before remote mutation, setup validates both App identities/installations, checks the reader's repository access, checks the writer permissions, and preflights Device Flow. It then installs only the guest runtime, configures reader/publisher isolation, reconciles Sprite Services, makes the raw Sprite wake origin public, verifies the runtime, and brings up the Worker.
 

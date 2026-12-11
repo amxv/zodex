@@ -63,10 +63,10 @@ There is no Sprite start/stop command. `restart` repairs Zodex Services; `sync` 
 --publisher-app-id
 --publisher-client-id
 --publisher-pem
---keymaster-issuer   (first setup; later runs reuse the registered value)
+--keymaster-url      (first setup; later runs reuse the registered value)
 ```
 
-Useful optional inputs include `--org`, `--default-base`, `--remote-config`, and `--keymaster-owner` (default `owner`). The supported raw-origin auth is `public` and is already the setup default.
+Useful optional inputs include `--org`, `--default-base`, and `--remote-config`. The supported raw-origin auth is `public` and is already the setup default.
 
 ## Worker/front door
 
@@ -76,7 +76,7 @@ zodex sprite proxy verify --sprite dev
 zodex sprite proxy deploy --sprite dev
 ```
 
-Deploy options include `--keymaster-issuer` and `--keymaster-owner` (required on the first deploy, then remembered), plus `--cloudflare-account <id-or-name>` and `--worker-name` when an explicit override is required. Normal setup derives a stable per-Sprite Worker name. Each deploy uploads the Sprite capability key as the Worker's `SPRITE_MCP_KEY` secret.
+Deploy options include `--keymaster-url` (required on the first deploy, then remembered), plus `--cloudflare-account <id-or-name>` and `--worker-name` when an explicit override is required. Normal setup derives a stable per-Sprite Worker name. Each deploy uploads the Sprite capability key as the Worker's `SPRITE_MCP_KEY` secret.
 
 ## Operator GitHub policy
 

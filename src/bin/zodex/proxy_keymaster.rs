@@ -2,53 +2,38 @@
 // access token. The Worker verifies the token, then adds the Sprite capability
 // key from a Worker secret, so the key never appears in a client configuration.
 
-const KEYMASTER_UNSET_MESSAGE: &str = "the registered Worker has no keymaster issuer; run `zodex sprite proxy deploy --keymaster-issuer <url>`";
-const DEFAULT_KEYMASTER_OWNER: &str = "owner";
+const KEYMASTER_UNSET_MESSAGE: &str = "the registered Worker has no keymaster; run `zodex sprite proxy deploy --keymaster-url <url>`";
 const PROXY_SECRETS_FILE: &str = "worker-secrets.json";
 
-/// Explicit flags win, then the registered Worker's settings; the owner defaults to `owner`.
+/// The explicit flag wins, then the registered Worker's keymaster.
 fn resolve_keymaster_settings(
-    issuer: Option<&str>,
-    owner: Option<&str>,
+    url: Option<&str>,
     registered: Option<&OperatorSpriteProxyRecord>,
 ) -> Result<KeymasterSettings> {
     let registered = registered.and_then(|proxy| proxy.keymaster.as_ref());
-    let issuer = issuer
+    let issuer = url
         .map(str::to_string)
         .or_else(|| registered.map(|keymaster| keymaster.issuer.clone()))
         .ok_or_else(|| {
             anyhow!(
-                "MCP clients sign in to the Worker with keymaster; pass `--keymaster-issuer https://<your keymaster>`"
+                "MCP clients sign in to the Worker with keymaster; pass `--keymaster-url https://<your keymaster>`"
             )
         })?;
-    let owner = owner
-        .map(str::to_string)
-        .or_else(|| registered.map(|keymaster| keymaster.owner.clone()))
-        .unwrap_or_else(|| DEFAULT_KEYMASTER_OWNER.to_string());
-    let settings = KeymasterSettings { issuer, owner };
+    let settings = KeymasterSettings { issuer };
     validate_keymaster_settings(&settings)?;
     Ok(settings)
 }
 
 fn validate_keymaster_settings(settings: &KeymasterSettings) -> Result<()> {
     let parsed = Url::parse(&settings.issuer)
-        .with_context(|| format!("invalid keymaster issuer `{}`", settings.issuer))?;
+        .with_context(|| format!("invalid keymaster URL `{}`", settings.issuer))?;
     if parsed.scheme() != "https"
         || parsed.host_str().is_none()
         || parsed.origin().ascii_serialization() != settings.issuer
     {
         bail!(
-            "keymaster issuer must be a lowercase HTTPS origin without a path, like https://api.keymaster.example.com"
+            "keymaster URL must be a lowercase HTTPS origin without a path, like https://api.keymaster.example.com"
         );
-    }
-    let owner = &settings.owner;
-    if owner.is_empty()
-        || owner.len() > 512
-        || !owner
-            .bytes()
-            .all(|byte| byte.is_ascii_graphic() && byte != b'"' && byte != b'\\')
-    {
-        bail!("keymaster owner must be printable ASCII without spaces or quotes");
     }
     Ok(())
 }

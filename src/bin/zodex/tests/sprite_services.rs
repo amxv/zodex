@@ -109,24 +109,28 @@
             "deploy",
             "--sprite",
             "dev",
-            "--keymaster-issuer",
+            "--keymaster-url",
             "https://api.keymaster.example.com",
-            "--keymaster-owner",
-            "owner",
         ])
-        .expect("keymaster flags should parse");
+        .expect("keymaster flag should parse");
         assert!(matches!(
             keymaster.command,
             Commands::Sprite {
                 command: SpriteCommand::Proxy {
                     command: ProxyCommand::Deploy {
-                        keymaster_issuer: Some(ref issuer),
-                        keymaster_owner: Some(ref owner),
+                        keymaster_url: Some(ref url),
                         ..
                     }
                 }
-            } if issuer == "https://api.keymaster.example.com" && owner == "owner"
+            } if url == "https://api.keymaster.example.com"
         ));
+        assert!(
+            Cli::try_parse_from([
+                "zodex", "sprite", "proxy", "deploy", "--sprite", "dev", "--keymaster-owner", "owner",
+            ])
+            .is_err(),
+            "keymaster has one fixed owner, so there is no owner flag"
+        );
 
         let github = Cli::try_parse_from([
             "zodex",

@@ -7,8 +7,7 @@ const resource = "https://worker.example/mcp";
 const env = {
   SPRITE_ORIGIN: "https://example.sprites.app",
   ZODEX_WORKER_BUILD: "0.1.0-testbuild",
-  KEYMASTER_ISSUER: issuer,
-  KEYMASTER_OWNER_SUBJECT: "owner",
+  KEYMASTER_URL: issuer,
   SPRITE_MCP_KEY: "sprite-capability-key",
 };
 
@@ -37,7 +36,7 @@ beforeAll(async () => {
   const { x, y } = await crypto.subtle.exportKey("jwk", pair.publicKey);
   signingKey = pair.privateKey;
   keymaster = new KeymasterVerifier({
-    issuer, resource, ownerSubject: "owner",
+    issuer, resource,
     jwks: { keys: [{ kty: "EC", crv: "P-256", x, y, kid: "k1", use: "sig", alg: "ES256" }] },
   });
   token = await accessToken();
@@ -116,7 +115,7 @@ describe("keymaster authorization", () => {
   });
 
   test("fails closed when keymaster or the Sprite key is not configured", async () => {
-    const noIssuer = await handleRequest(mcpRequest(), { ...env, KEYMASTER_ISSUER: "" }, mustNotFetch);
+    const noIssuer = await handleRequest(mcpRequest(), { ...env, KEYMASTER_URL: "" }, mustNotFetch);
     expect(noIssuer.status).toBe(503);
     const noKey = await handleRequest(mcpRequest(), { ...env, SPRITE_MCP_KEY: "" }, { ...mustNotFetch, keymaster });
     expect(noKey.status).toBe(503);

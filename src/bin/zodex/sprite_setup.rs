@@ -138,8 +138,7 @@ async fn sprite_setup(options: SpriteSetupOptions<'_>) -> Result<()> {
     })?
     .and_then(|record| record.proxy);
     let keymaster = resolve_keymaster_settings(
-        options.keymaster_issuer,
-        options.keymaster_owner,
+        options.keymaster_url,
         registered_proxy.as_ref(),
     )?;
     let (reader_installation_id, publisher_installation_id) =
@@ -341,7 +340,7 @@ async fn sprite_upgrade(
         let Some(keymaster) = proxy.keymaster.clone() else {
             println!("proxy-update-required: the Worker now signs in MCP clients with keymaster");
             println!(
-                "next: run `zodex sprite proxy deploy --sprite {sprite} --keymaster-issuer <url>`"
+                "next: run `zodex sprite proxy deploy --sprite {sprite} --keymaster-url <url>`"
             );
             println!("sprite-upgrade: runtime-complete-proxy-update-required");
             return Ok(());

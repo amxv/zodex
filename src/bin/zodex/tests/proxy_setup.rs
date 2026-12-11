@@ -446,7 +446,6 @@ esac
             deployed_at: "2026-08-17T01:00:00Z".to_string(),
             keymaster: Some(super::KeymasterSettings {
                 issuer: "https://api.keymaster.example.com".to_string(),
-                owner: "owner".to_string(),
             }),
         };
         let mut registry = OperatorSpriteRegistry::default();
@@ -502,7 +501,6 @@ esac
                 deployed_at: "2026-08-17T03:00:00Z".to_string(),
                 keymaster: Some(super::KeymasterSettings {
                     issuer: "https://api.keymaster.example.com".to_string(),
-                    owner: "owner".to_string(),
                 }),
             },
         );

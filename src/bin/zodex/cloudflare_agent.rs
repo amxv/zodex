@@ -493,7 +493,7 @@ fn deploy_proxy_with_cloudflare_flow(
             println!("worker-url: {}", permanent.worker_url);
             println!("worker-version: {}", permanent.metadata.version_id);
             println!("worker-build: {worker_build}");
-            println!("keymaster-issuer: {}", keymaster.issuer);
+            println!("keymaster-url: {}", keymaster.issuer);
             println!("mcp-url: {}", sprite_mcp_url(&permanent.worker_url)?);
             if let Some(version) = permanent.metadata.wrangler_version.as_deref() {
                 println!("wrangler-version: {version}");

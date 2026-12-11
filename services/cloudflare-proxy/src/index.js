@@ -81,7 +81,7 @@ function workerStatus(env) {
       component: COMPONENT,
       build: env.ZODEX_WORKER_BUILD ?? "unknown",
       spriteOrigin: env.SPRITE_ORIGIN ?? null,
-      authorizationServer: env.KEYMASTER_ISSUER || null,
+      authorizationServer: env.KEYMASTER_URL || null,
       routes: ["/", STATUS_PATH, HEALTH_PATH, "/mcp", MCP_ROOT_PATH, METADATA_PATH, MCP_METADATA_PATH],
     },
     200,
@@ -94,14 +94,13 @@ const verifiers = new Map();
 // The protected resource is this Worker's own /mcp URL, so a token issued for
 // another server, or for another hostname of this Worker, is refused.
 export function keymasterFor(env, origin) {
-  const cacheKey = [env.KEYMASTER_ISSUER, env.KEYMASTER_OWNER_SUBJECT, origin].join("\n");
+  const cacheKey = [env.KEYMASTER_URL, origin].join("\n");
   if (!verifiers.has(cacheKey)) {
     let verifier = null;
     try {
       verifier = new KeymasterVerifier({
-        issuer: String(env.KEYMASTER_ISSUER ?? ""),
+        issuer: String(env.KEYMASTER_URL ?? ""),
         resource: `${origin}/mcp`,
-        ownerSubject: String(env.KEYMASTER_OWNER_SUBJECT ?? ""),
       });
     } catch {
       verifier = null;

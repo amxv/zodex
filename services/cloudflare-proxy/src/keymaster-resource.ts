@@ -1,5 +1,5 @@
-// Copied unchanged from @amxv/keymaster 0.1.0 (js/keymaster-resource.ts at
-// keymaster tag v0.1.0). zodex embeds this file in its binary to deploy the
+// Copied unchanged from @amxv/keymaster 0.2.0 (js/keymaster-resource.ts at
+// keymaster tag v0.2.0). zodex embeds this file in its binary to deploy the
 // Worker, so it carries a copy instead of an npm dependency. Update it by
 // copying a newer tag; do not edit by hand.
 // keymaster resource-server verifier for Cloudflare Workers and other
@@ -11,6 +11,8 @@
 // Published as the npm package @amxv/keymaster.
 
 export const METADATA_PATH = "/.well-known/oauth-protected-resource";
+/** The subject of every keymaster access token: keymaster has one owner. */
+export const OWNER = "owner";
 const MAX_LIFETIME_SECONDS = 3600;
 const CLOCK_SKEW_SECONDS = 60;
 const KEY_CACHE_MS = 60 * 60 * 1000;
@@ -22,12 +24,10 @@ const MAX_JSON_DEPTH = 16;
 const PRIVATE_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"];
 
 export interface KeymasterConfig {
-  /** keymaster origin, for example https://api.keymaster.example.com */
+  /** keymaster origin (KEYMASTER_URL), for example https://api.keymaster.example.com */
   issuer: string;
   /** this server's canonical MCP URL, for example https://mcp.example.com/mcp */
   resource: string;
-  /** the only subject accepted */
-  ownerSubject: string;
   /** scopes every request must carry; defaults to ["mcp"] */
   scopes?: string[];
   /** optional fixed JWKS for tests */
@@ -182,9 +182,8 @@ export class KeymasterVerifier {
   private refreshing: Promise<void> | null = null;
 
   constructor(private readonly config: KeymasterConfig, private readonly now: () => number = Date.now) {
-    if (!httpsOrigin(config.issuer, false)) throw new Error("KEYMASTER_ISSUER must be an HTTPS origin without a path");
+    if (!httpsOrigin(config.issuer, false)) throw new Error("KEYMASTER_URL must be your keymaster's HTTPS origin, such as https://api.keymaster.example.com, without a path");
     if (!httpsOrigin(config.resource, true)) throw new Error("MCP_RESOURCE_URL must be this server's public HTTPS MCP URL");
-    if (!bounded(config.ownerSubject)) throw new Error("KEYMASTER_OWNER_SUBJECT must name the keymaster owner");
     this.scopes = config.scopes?.length ? [...config.scopes] : ["mcp"];
     for (const s of this.scopes) if (!/^[!#-[\]-~]+$/.test(s)) throw new Error("invalid required scope");
     const u = new URL(config.resource);
@@ -245,7 +244,7 @@ export class KeymasterVerifier {
       if (
         str(claims, "iss") !== this.config.issuer ||
         str(claims, "aud") !== this.config.resource ||
-        str(claims, "sub") !== this.config.ownerSubject ||
+        str(claims, "sub") !== OWNER ||
         str(claims, "token_use") !== "access" ||
         !bounded(str(claims, "jti")) ||
         !bounded(str(claims, "client_id")) ||
@@ -327,7 +326,7 @@ export class KeymasterVerifier {
   }
 }
 
-/** Builds a verifier from KEYMASTER_ISSUER, MCP_RESOURCE_URL and KEYMASTER_OWNER_SUBJECT. */
+/** Builds a verifier from KEYMASTER_URL and MCP_RESOURCE_URL. */
 export function keymasterFromEnv(env: Record<string, unknown>, scopes?: string[]): KeymasterVerifier {
-  return new KeymasterVerifier({ issuer: String(env.KEYMASTER_ISSUER ?? ""), resource: String(env.MCP_RESOURCE_URL ?? ""), ownerSubject: String(env.KEYMASTER_OWNER_SUBJECT ?? ""), scopes });
+  return new KeymasterVerifier({ issuer: String(env.KEYMASTER_URL ?? ""), resource: String(env.MCP_RESOURCE_URL ?? ""), scopes });
 }

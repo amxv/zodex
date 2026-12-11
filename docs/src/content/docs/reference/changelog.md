@@ -8,6 +8,12 @@ summary: "Version-by-version changes across the Zodex CLI, Sprite runtime/workfl
 
 This changelog tracks code and product changes in zodex. It intentionally skips docs-site-only updates.
 
+## 1.3.0 - Unreleased
+
+- **Breaking (Sprite):** `--keymaster-issuer` is renamed `--keymaster-url`, and `--keymaster-owner` is removed: keymaster 0.2.0 has one fixed owner. The Sprite Worker reads `KEYMASTER_URL` and no longer has `KEYMASTER_ISSUER` or `KEYMASTER_OWNER_SUBJECT`. Registered Workers keep their saved keymaster URL.
+- There is nothing to register in keymaster: approving the first connection adds the Worker's MCP URL.
+- **Upgrade:** run `zodex sprite proxy deploy --sprite <name>` (or `zodex sprite upgrade`) to redeploy the Worker with the new variable. Pass `--keymaster-url` instead of `--keymaster-issuer` in scripts.
+
 ## 1.2.0 - 2026-12-11
 
 - **Breaking (Sprite):** ChatGPT now signs in to the Sprite's Cloudflare Worker with OAuth 2.1 through a [keymaster](https://keymaster.ashray.xyz) authorization server, instead of a secret `?key=` URL. The Worker serves protected resource metadata, answers `/mcp` without a token with a 401 sign-in challenge, accepts only one-hour keymaster access tokens issued for its own `/mcp` URL, and adds the Sprite capability key from its new `SPRITE_MCP_KEY` Worker secret. The key no longer appears in any client configuration.

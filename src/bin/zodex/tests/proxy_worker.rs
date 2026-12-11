@@ -23,8 +23,8 @@
         assert!(rendered.contains("https://zodex.example.sprites.app"));
         assert!(rendered.contains("zodex-dev-1234567890"));
         assert!(rendered.contains("0.3.1-testbuild"));
-        assert!(rendered.contains("\"KEYMASTER_ISSUER\": \"https://api.keymaster.example.com\""));
-        assert!(rendered.contains("\"KEYMASTER_OWNER_SUBJECT\": \"owner\""));
+        assert!(rendered.contains("\"KEYMASTER_URL\": \"https://api.keymaster.example.com\""));
+        assert!(!rendered.contains("OWNER"));
         assert!(!rendered.contains("__"));
         assert!(!rendered.contains("DOCS_ORIGIN"));
         assert!(!rendered.contains("SPRITE_MCP_KEY"));
@@ -33,7 +33,6 @@
     fn test_keymaster() -> KeymasterSettings {
         KeymasterSettings {
             issuer: "https://api.keymaster.example.com".to_string(),
-            owner: "owner".to_string(),
         }
     }
 
@@ -48,39 +47,23 @@
             deployed_at: "2026-12-11T00:00:00Z".to_string(),
             keymaster: Some(KeymasterSettings {
                 issuer: "https://registered.example.com".to_string(),
-                owner: "me".to_string(),
             }),
         };
-        let from_registry = resolve_keymaster_settings(None, None, Some(&registered)).expect("registry");
+        let from_registry = resolve_keymaster_settings(None, Some(&registered)).expect("registry");
         assert_eq!(from_registry.issuer, "https://registered.example.com");
-        assert_eq!(from_registry.owner, "me");
         let from_flag =
-            resolve_keymaster_settings(Some("https://api.keymaster.example.com"), None, Some(&registered))
+            resolve_keymaster_settings(Some("https://api.keymaster.example.com"), Some(&registered))
                 .expect("flag");
         assert_eq!(from_flag.issuer, "https://api.keymaster.example.com");
-        assert_eq!(from_flag.owner, "me");
-        assert_eq!(
-            resolve_keymaster_settings(Some("https://api.keymaster.example.com"), None, None)
-                .expect("default owner")
-                .owner,
-            "owner"
-        );
-        let missing = resolve_keymaster_settings(None, None, None).expect_err("issuer required");
-        assert!(missing.to_string().contains("--keymaster-issuer"));
+        let missing = resolve_keymaster_settings(None, None).expect_err("issuer required");
+        assert!(missing.to_string().contains("--keymaster-url"));
         for issuer in [
             "http://api.keymaster.example.com",
             "https://api.keymaster.example.com/",
             "https://api.keymaster.example.com/oauth",
             "https://API.keymaster.example.com",
         ] {
-            assert!(resolve_keymaster_settings(Some(issuer), None, None).is_err(), "{issuer}");
-        }
-        for owner in ["", "two words", "quote\"d"] {
-            assert!(
-                resolve_keymaster_settings(Some("https://api.keymaster.example.com"), Some(owner), None)
-                    .is_err(),
-                "{owner}"
-            );
+            assert!(resolve_keymaster_settings(Some(issuer), None).is_err(), "{issuer}");
         }
     }
 

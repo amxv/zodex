@@ -35,8 +35,7 @@ pub(crate) async fn run() -> Result<()> {
                     default_base,
                     url_auth,
                     remote_config,
-                    keymaster_issuer,
-                    keymaster_owner,
+                    keymaster_url,
                 } => {
                     sprite_setup(SpriteSetupOptions {
                         sprite: &sprite,
@@ -50,8 +49,7 @@ pub(crate) async fn run() -> Result<()> {
                         default_base: &default_base,
                         url_auth: &url_auth,
                         remote_config: Path::new(&remote_config),
-                        keymaster_issuer: keymaster_issuer.as_deref(),
-                        keymaster_owner: keymaster_owner.as_deref(),
+                        keymaster_url: keymaster_url.as_deref(),
                     })
                     .await?;
                 }
@@ -180,8 +178,7 @@ fn handle_proxy_command(command: ProxyCommand) -> Result<()> {
             worker_name,
             cloudflare_account,
             skip_verify_origin,
-            keymaster_issuer,
-            keymaster_owner,
+            keymaster_url,
         } => deploy_proxy_component(
             sprite.as_deref(),
             org.as_deref(),
@@ -189,8 +186,7 @@ fn handle_proxy_command(command: ProxyCommand) -> Result<()> {
             worker_name.as_deref(),
             cloudflare_account.as_deref(),
             skip_verify_origin,
-            keymaster_issuer.as_deref(),
-            keymaster_owner.as_deref(),
+            keymaster_url.as_deref(),
         ),
         ProxyCommand::Verify {
             sprite,

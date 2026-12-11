@@ -9,8 +9,7 @@ const PROXY_KEYMASTER_SOURCE: &str =
 const PROXY_SPRITE_ORIGIN_PLACEHOLDER: &str = "__SPRITE_ORIGIN__";
 const PROXY_WORKER_NAME_PLACEHOLDER: &str = "__WORKER_NAME__";
 const PROXY_WORKER_BUILD_PLACEHOLDER: &str = "__ZODEX_WORKER_BUILD__";
-const PROXY_KEYMASTER_ISSUER_PLACEHOLDER: &str = "__KEYMASTER_ISSUER__";
-const PROXY_KEYMASTER_OWNER_PLACEHOLDER: &str = "__KEYMASTER_OWNER_SUBJECT__";
+const PROXY_KEYMASTER_URL_PLACEHOLDER: &str = "__KEYMASTER_URL__";
 const MAX_WORKERS_DEV_NAME_LEN: usize = 63;
 const MIN_TEMPORARY_WRANGLER_VERSION: (u64, u64, u64) = (4, 102, 0);
 
@@ -315,8 +314,7 @@ fn render_proxy_wrangler_config(
         PROXY_SPRITE_ORIGIN_PLACEHOLDER,
         PROXY_WORKER_NAME_PLACEHOLDER,
         PROXY_WORKER_BUILD_PLACEHOLDER,
-        PROXY_KEYMASTER_ISSUER_PLACEHOLDER,
-        PROXY_KEYMASTER_OWNER_PLACEHOLDER,
+        PROXY_KEYMASTER_URL_PLACEHOLDER,
     ] {
         if !PROXY_WRANGLER_TEMPLATE.contains(placeholder) {
             bail!("proxy Wrangler template is missing placeholder {placeholder}");
@@ -326,8 +324,7 @@ fn render_proxy_wrangler_config(
         .replace(PROXY_SPRITE_ORIGIN_PLACEHOLDER, origin)
         .replace(PROXY_WORKER_NAME_PLACEHOLDER, worker_name)
         .replace(PROXY_WORKER_BUILD_PLACEHOLDER, worker_build)
-        .replace(PROXY_KEYMASTER_ISSUER_PLACEHOLDER, &keymaster.issuer)
-        .replace(PROXY_KEYMASTER_OWNER_PLACEHOLDER, &keymaster.owner))
+        .replace(PROXY_KEYMASTER_URL_PLACEHOLDER, &keymaster.issuer))
 }
 
 fn materialize_proxy_project(
@@ -589,8 +586,8 @@ fn inspect_proxy_component(
         println!("registered-worker-build: {}", proxy.worker_build);
         println!("registered-deployed-at: {}", proxy.deployed_at);
         match proxy.keymaster.as_ref() {
-            Some(keymaster) => println!("keymaster-issuer: {}", keymaster.issuer),
-            None => println!("keymaster-issuer: unset (redeploy with --keymaster-issuer)"),
+            Some(keymaster) => println!("keymaster-url: {}", keymaster.issuer),
+            None => println!("keymaster-url: unset (redeploy with --keymaster-url)"),
         }
     } else {
         println!("deployment-state: unregistered");
@@ -631,13 +628,12 @@ fn deploy_proxy_component(
     worker_name: Option<&str>,
     cloudflare_account: Option<&str>,
     skip_verify_origin: bool,
-    keymaster_issuer: Option<&str>,
-    keymaster_owner: Option<&str>,
+    keymaster_url: Option<&str>,
 ) -> Result<()> {
     let resolution = resolve_proxy_origin(sprite, org, origin)?;
     let registered = registered_proxy_for_resolution(&resolution)?;
     let keymaster =
-        resolve_keymaster_settings(keymaster_issuer, keymaster_owner, registered.as_ref())?;
+        resolve_keymaster_settings(keymaster_url, registered.as_ref())?;
     deploy_proxy_for_resolution(
         &resolution,
         worker_name,

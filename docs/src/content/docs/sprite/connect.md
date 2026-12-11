@@ -60,10 +60,10 @@ zodex sprite health --sprite dev
 If no permanent Worker is registered, deploy it from the installed operator:
 
 ```bash
-zodex sprite proxy deploy --sprite dev --keymaster-issuer https://api.keymaster.example.com
+zodex sprite proxy deploy --sprite dev --keymaster-url https://api.keymaster.example.com
 ```
 
-`--keymaster-owner` sets the owner subject; it defaults to `owner`. Both are saved with the Worker registration, so later deploys and upgrades reuse them. The deploy reads the Sprite capability key from the Sprite and uploads it as a Worker secret. No source checkout or hand-edited Wrangler project is required.
+The keymaster URL is saved with the Worker registration, so later deploys and upgrades reuse it. The deploy reads the Sprite capability key from the Sprite and uploads it as a Worker secret. No source checkout or hand-edited Wrangler project is required.
 
 ### First unauthenticated Cloudflare deploy
 
@@ -119,6 +119,6 @@ If it says the Worker is stale, foreign, or has no keymaster issuer, repair the 
 
 ```bash
 zodex sprite proxy status --sprite dev
-zodex sprite proxy deploy --sprite dev --keymaster-issuer https://api.keymaster.example.com
+zodex sprite proxy deploy --sprite dev --keymaster-url https://api.keymaster.example.com
 zodex sprite proxy verify --sprite dev
 ```
