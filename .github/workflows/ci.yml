@@ -74,7 +74,7 @@ jobs:
       - name: Install Bun for Liveboard
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.11
+          bun-version: 1.4.5
 
       - name: Build Liveboard assets
         working-directory: apps/liveboard
@@ -192,7 +192,7 @@ jobs:
       - name: Install Bun for Liveboard
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.11
+          bun-version: 1.4.5
 
       - name: Install Liveboard dependencies and browsers
         working-directory: apps/liveboard
@@ -261,7 +261,7 @@ jobs:
       - name: Install Bun for Liveboard
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.11
+          bun-version: 1.4.5
 
       - name: Build Liveboard assets
         working-directory: apps/liveboard
