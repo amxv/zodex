@@ -54,14 +54,14 @@ grep -Fxq "version = \"$version\"" "$work/Cargo.toml" || die "Cargo.toml in $tag
 key="$temporary/key.pem"
 encoded="${MACOS_SIGNING_KEY_BASE64:-}"
 if [[ -z "$encoded" ]]; then
-  [[ -z "${GITHUB_ACTIONS:-}" ]] || die "the MACOS_SIGNING_KEY_BASE64 secret is missing; run signing-provision"
+  [[ -z "${GITHUB_ACTIONS:-}" ]] || die "the MACOS_SIGNING_KEY_BASE64 secret is missing. Run node scripts/provision-signing.mjs on the Mac that has the key. Never create a new one"
   encoded="$(security find-generic-password -s "$repo release signing key" -w 2>/dev/null)" ||
     die "this Mac's Keychain has no \"$repo release signing key\""
 fi
 (umask 077; { echo '-----BEGIN PRIVATE KEY-----'; fold -w 64 <<<"$encoded"; echo '-----END PRIVATE KEY-----'; } >"$key")
 unset encoded MACOS_SIGNING_KEY_BASE64
 certificate="$work/apps/menubar/signing/release.pem"
-[[ -f "$certificate" ]] || die "$tag has no release certificate; run signing-provision and commit the result"
+[[ -f "$certificate" ]] || die "$tag has no release certificate. Never create a new one; restore apps/menubar/signing/release.pem from Git history"
 [[ "$(/usr/bin/openssl pkey -in "$key" -pubout 2>/dev/null)" == "$(/usr/bin/openssl x509 -in "$certificate" -noout -pubkey)" ]] ||
   die "the signing key does not belong to the certificate in $tag"
 leaf="$(/usr/bin/openssl x509 -in "$certificate" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g' | tr 'A-F' 'a-f')"
