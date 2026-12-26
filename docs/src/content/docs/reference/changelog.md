@@ -8,6 +8,11 @@ summary: "Version-by-version changes across the Zodex CLI, Sprite runtime/workfl
 
 This changelog tracks code and product changes in zodex. It intentionally skips docs-site-only updates.
 
+## 1.3.2 - 2026-12-26
+
+- Nothing looks or works differently. The Mac menu bar app is now built with a newer compiler (Swift 6.4.4), with stricter checks that background work can only change the menu safely.
+- The tunnel key in your login Keychain stays readable without a password prompt: the Keychain helpers are the same files as before. Linux and Windows are unchanged.
+
 ## 1.3.1 - 2026-12-26
 
 - On a Mac, Zodex.app now lives in `~/Applications` with the `zodex` command inside it, and `~/.local/bin/zodex` is a link to it. An existing install moves by itself: right after an automatic update that restarts Local, or, if Local was stopped, the next time you start it or the menu bar looks for updates. Your tunnel, settings, history, start folder and login choices stay as they are.
