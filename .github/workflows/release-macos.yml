@@ -33,7 +33,7 @@ jobs:
           targets: aarch64-apple-darwin
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.3.11
+          bun-version: 1.5.0
       - name: Build, sign, test and publish
         env:
           GH_TOKEN: ${{ github.token }}

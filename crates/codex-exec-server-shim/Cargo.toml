@@ -7,5 +7,5 @@ description = "Zodex's minimal local filesystem adapter for upstream codex-apply
 publish = false
 
 [dependencies]
-codex-utils-path-uri = { git = "https://github.com/openai/codex.git", rev = "a3d93e1e692f1144cf8685175a5d1f6bf7294f57" }
+codex-utils-path-uri = { git = "https://github.com/openai/codex.git", rev = "f8cc658d4616a071489aa0d2d67a04b57cb20412" }
 tokio = { version = "1.44", features = ["fs"] }
