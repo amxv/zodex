@@ -192,9 +192,8 @@ impl HistoryAgentTimingDocument {
     fn set_clock(&mut self, as_of_ms: Option<i64>) {
         // Sample the real clock after reading the snapshot so concurrent new
         // calls cannot appear to come from the future merely due to query time.
-        self.as_of_ms = as_of_ms.unwrap_or_else(|| {
-            (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64
-        });
+        self.as_of_ms = as_of_ms
+            .unwrap_or((OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64);
         for agent in &mut self.agents {
             agent.elapsed_since_latest_tool_call_ms = agent
                 .latest_tool_call_at_ms

@@ -4235,7 +4235,6 @@ dependencies = [
  "rusqlite",
  "rustls",
  "schemars 1.2.1",
- "security-framework",
  "semver",
  "serde",
  "serde_json",

@@ -64,9 +64,6 @@ tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
 
-[target.'cfg(target_os = "macos")'.dependencies]
-security-framework = "3.7"
-
 # Not on macOS: it links system frameworks that a cross-build does not have.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 sysinfo = "0.39"
