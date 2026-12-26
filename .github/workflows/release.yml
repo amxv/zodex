@@ -26,10 +26,6 @@ jobs:
             linker: aarch64-linux-gnu-gcc
             apt_packages: gcc-aarch64-linux-gnu libc6-dev-arm64-cross
             windows: false
-          - target: aarch64-apple-darwin
-            archive_name: zodex-aarch64-apple-darwin
-            os: macos-15
-            windows: false
           - target: x86_64-pc-windows-msvc
             archive_name: zodex-x86_64-pc-windows-msvc
             os: windows-latest
@@ -88,19 +84,6 @@ jobs:
           ZODEX_LIVEBOARD_EMBED_REQUIRED: "1"
         run: cargo build --locked --release --target "${{ matrix.target }}" --bin zodex
 
-      - name: Give macOS operator a stable signing identifier
-        if: contains(matrix.target, 'apple-darwin')
-        run: |
-          codesign --force --sign - --identifier com.amxv.zodex.local "target/${{ matrix.target }}/release/zodex"
-          codesign --verify --strict "target/${{ matrix.target }}/release/zodex"
-          codesign -dv "target/${{ matrix.target }}/release/zodex" 2>&1 | grep -F 'Identifier=com.amxv.zodex.local'
-
-      - name: Build macOS menu bar app
-        if: contains(matrix.target, 'apple-darwin')
-        run: |
-          cargo build --locked --release --manifest-path apps/keychain-helper/Cargo.toml --target "${{ matrix.target }}"
-          apps/menubar/build.sh "target/${{ matrix.target }}/release/Zodex.app"
-
       - name: Build Linux tray helper
         if: contains(matrix.target, 'linux')
         env:
@@ -123,9 +106,6 @@ jobs:
           cp "target/${{ matrix.target }}/release/git-remote-zodex" "dist/${{ matrix.archive_name }}/"
           cp "target/${{ matrix.target }}/release/zodexd" "dist/${{ matrix.archive_name }}/"
           cp "target/${{ matrix.target }}/release/zodex-prd" "dist/${{ matrix.archive_name }}/"
-          if [[ -d "target/${{ matrix.target }}/release/Zodex.app" ]]; then
-            cp -R "target/${{ matrix.target }}/release/Zodex.app" "dist/${{ matrix.archive_name }}/"
-          fi
           if [[ -f "apps/tray/target/${{ matrix.target }}/release/zodex-tray" ]]; then
             cp "apps/tray/target/${{ matrix.target }}/release/zodex-tray" "dist/${{ matrix.archive_name }}/"
           fi
@@ -183,46 +163,6 @@ jobs:
               throw "Windows $file syntax is invalid"
             }
           }
-
-      - name: Smoke test packaged macOS Local operator
-        if: contains(matrix.target, 'apple-darwin')
-        shell: bash
-        run: |
-          set -euo pipefail
-          smoke_root="$(mktemp -d)"
-          trap 'rm -rf "$smoke_root"' EXIT
-          install_dir="$smoke_root/install"
-          mkdir -p "$install_dir"
-
-          if tar -tzf "dist/${{ matrix.archive_name }}.tar.gz" \
-              | grep -E '/(tunnel-client|cloudflared|cloudflared-manifest\.json|history\.sqlite3|observability-bearer|mcp-token|environment\.json|tunnel-profile\.yaml|local-launch-agent\.plist)$' >/dev/null; then
-            echo "macOS operator release must not bundle Local setup/runtime/private-state files" >&2
-            exit 1
-          fi
-
-          ZODEX_ASSET_URL="file://${GITHUB_WORKSPACE}/dist/${{ matrix.archive_name }}.tar.gz" \
-          ZODEX_INSTALL_DIR="$install_dir" \
-            bash scripts/install.sh
-
-          test -x "$install_dir/zodex"
-          test -x "$install_dir/Zodex.app/Contents/MacOS/zodex-menubar"
-          test -x "$install_dir/zodex-keychain-v1"
-          codesign --verify --strict "$install_dir/zodex-keychain-v1"
-          test "$("$install_dir/zodex-keychain-v1" protocol)" = "1"
-          codesign --verify --deep --strict "$install_dir/Zodex.app"
-          test ! -e "$install_dir/zodexd"
-          test ! -e "$install_dir/zodex-prd"
-          test ! -e "$install_dir/zodex-agent"
-          "$install_dir/zodex" local --help >/dev/null
-          "$install_dir/zodex" local setup --help >/dev/null
-          "$install_dir/zodex" local menu --help >/dev/null
-          "$install_dir/zodex" local watch --help >/dev/null
-          "$install_dir/zodex" upgrade --help >/dev/null
-          current_version="$("$install_dir/zodex" --version | awk '{print $2}')"
-          "$install_dir/zodex" upgrade --version "$current_version" --format json \
-            | grep '"event":"check_complete"' >/dev/null
-          bundle_version="$(/usr/libexec/PlistBuddy -c 'Print :ZodexVersion' "$install_dir/Zodex.app/Contents/Info.plist")"
-          test "$bundle_version" = "$current_version"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v7

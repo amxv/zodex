@@ -69,6 +69,11 @@ impl LocalPaths {
         self.config_root.join("zodex/local.toml")
     }
 
+    /// Names the macOS Keychain helper this install uses (see `secret`).
+    pub fn keychain_helper_file(&self) -> PathBuf {
+        self.config_root.join("zodex/keychain-helper")
+    }
+
     pub(crate) fn config_root(&self) -> &Path {
         &self.config_root
     }

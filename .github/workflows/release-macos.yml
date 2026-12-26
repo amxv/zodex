@@ -1,0 +1,41 @@
+name: Release macOS
+
+# Publishes the signed Mac app of a release. It is separate from release.yml, so a missing Mac runner
+# never holds up the other platforms. If no runner starts, cancel nothing by hand: run
+# scripts/release-mac.sh on a Mac, which publishes the same build and stops this run.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  wait-for-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Wait until release.yml has published the release
+        run: |
+          until [ "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null)" = false ]; do
+            sleep 20
+          done
+
+  publish:
+    needs: wait-for-release
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.11
+      - name: Build, sign, test and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACOS_SIGNING_KEY_BASE64: ${{ secrets.MACOS_SIGNING_KEY_BASE64 }}
+        run: scripts/release-mac.sh "$GITHUB_REF_NAME"

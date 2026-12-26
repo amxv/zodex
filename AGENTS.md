@@ -92,6 +92,10 @@ The supported ChatGPT path is Cloudflare Worker → public Sprite HTTPS wake edg
 
 Worker deployment is release-self-contained through `zodex sprite proxy`; do not require a Zodex source checkout or manual Wrangler project edits. The Worker may retry idempotent readiness probes, but a dispatched MCP request must be forwarded at most once.
 
+## macOS app
+
+The CLI lives in `Zodex.app/Contents/Helpers`, the app in `~/Applications`, and `~/.local/bin/zodex` links to the CLI. Never replace the certificate in `apps/menubar/signing/release.pem`, its key or the bundle identifiers, and never rebuild, re-sign or drop a file in `apps/keychain-helper/published`: users would lose macOS permissions or their tunnel key. The Mac archive must keep a `zodex` beside `Zodex.app` for the updaters of releases before 1.3.1, which have their installer compiled in. `scripts/release-mac.sh` is the only way it is published. Mac builds are for Apple silicon only. See "The Mac app and its Keychain helpers" in `docs/src/content/docs/reference/development.md`.
+
 ## Validation
 
 Before submitting changes, run the repository checks appropriate to the files touched:

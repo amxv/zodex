@@ -26,13 +26,9 @@ final class SingleInstanceLock {
     }
 }
 
-func siblingZodexURL() -> URL {
-    let bundle = Bundle.main.bundleURL.standardizedFileURL.resolvingSymlinksInPath()
-    if bundle.pathExtension == "app" {
-        return bundle.deletingLastPathComponent().appendingPathComponent("zodex", isDirectory: false)
-    }
-    let executable = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.resolvingSymlinksInPath()
-    return executable.deletingLastPathComponent().appendingPathComponent("zodex", isDirectory: false)
+/// The CLI inside this app.
+func bundledZodexURL() -> URL {
+    Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/zodex", isDirectory: false)
 }
 
 private func loginShellPath() -> String {

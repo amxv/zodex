@@ -75,58 +75,63 @@ impl LinuxFileRuntimeKeyStore {
     }
 }
 
+/// The helper of an install from before 1.3.1, beside its CLI.
 #[cfg(target_os = "macos")]
-const KEYCHAIN_BROKER: &str = "zodex-keychain-v1";
+const OLD_KEYCHAIN_BROKER: &str = "zodex-keychain-v1";
+/// The helper a new install uses. Never change it: the login Keychain gives
+/// the key only to the exact helper that stored it.
+#[cfg(target_os = "macos")]
+const KEYCHAIN_BROKER: &str = "zodex-keychain-v1-cb79dd24";
 
-// Never update this broker in place. The login Keychain associates the secret
-// with its *code hash*, not merely with its signer; the broker's stable bytes
-// keep access working through ordinary Zodex releases. Future protocols must
-// use a different filename and an explicit migration.
+// The login Keychain associates the secret with the helper's *code hash*, not
+// merely with its signer or its place, and a helper serves only a `zodex` in its
+// own folder. So every helper Zodex ever published ships unchanged beside the
+// CLI in Zodex.app (apps/keychain-helper/published), and an install that moved
+// into the app keeps using the one it had: scripts/install.sh records its name
+// in the `keychain-helper` settings file. Future protocols must use a different
+// file name and an explicit migration.
 #[cfg(target_os = "macos")]
 fn mac_keychain_broker_path() -> Result<PathBuf> {
     let operator = env::current_exe()?
         .canonicalize()
         .context("failed to resolve Zodex executable")?;
-    mac_keychain_broker_path_for(&operator)
+    let recorded = super::LocalPaths::discover()?.keychain_helper_file();
+    mac_keychain_broker_path_for(&operator, &recorded)
 }
 
 #[cfg(target_os = "macos")]
-fn mac_keychain_broker_path_for(operator: &Path) -> Result<PathBuf> {
+fn mac_keychain_broker_path_for(operator: &Path, recorded: &Path) -> Result<PathBuf> {
     let folder = operator
         .parent()
         .context("Zodex executable has no parent directory")?;
-    let installed = folder.join(KEYCHAIN_BROKER);
-
-    if installed.exists() || fs::symlink_metadata(&installed).is_ok() {
-        validate_mac_keychain_broker(&installed)?;
-        return Ok(installed);
-    }
-
-    // Old (<=0.5.26) updaters have an *embedded old installer* that does not
-    // know to install the new broker. They still install the entire menu app,
-    // which carries the bootstrap binary in Contents/Resources. The first
-    // credential access makes a single no-clobber install outside that bundle.
-    let bundled = folder
-        .join("Zodex.app/Contents/Resources")
-        .join(KEYCHAIN_BROKER);
-    validate_mac_keychain_broker(&bundled).context(
-        "Zodex's stable Keychain broker is missing; reinstall Zodex using the official installer",
+    let old = folder.join(OLD_KEYCHAIN_BROKER);
+    let broker = if fs::symlink_metadata(&old).is_ok() {
+        old
+    } else {
+        let name = match fs::read_to_string(recorded) {
+            Ok(name) => name.trim().to_owned(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                KEYCHAIN_BROKER.to_owned()
+            }
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("failed to read {}", recorded.display()));
+            }
+        };
+        // Another helper would not find the key, or make macOS ask for the
+        // login password, so never fall back to one.
+        let known = name
+            .strip_prefix("zodex-keychain-v1-")
+            .is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+        if !known {
+            bail!("{} does not name a Keychain helper", recorded.display());
+        }
+        folder.join(name)
+    };
+    validate_mac_keychain_broker(&broker).context(
+        "Zodex's stable Keychain helper is missing; reinstall Zodex using the official installer",
     )?;
-    let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-    let mut source = fs::File::open(&bundled)?;
-    std::io::copy(&mut source, &mut temp)?;
-    temp.as_file()
-        .set_permissions(fs::Permissions::from_mode(0o700))?;
-    temp.flush()?;
-    temp.as_file().sync_all()?;
-    validate_mac_keychain_broker(temp.path())?;
-    match temp.persist_noclobber(&installed) {
-        Ok(_) => {}
-        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error.error).context("failed to install stable Keychain broker"),
-    }
-    validate_mac_keychain_broker(&installed)?;
-    Ok(installed)
+    Ok(broker)
 }
 
 #[cfg(target_os = "macos")]
@@ -158,44 +163,58 @@ fn validate_mac_keychain_broker(path: &Path) -> Result<()> {
 }
 
 #[cfg(all(test, target_os = "macos"))]
-mod broker_bootstrap_tests {
+mod broker_choice_tests {
     use std::{
         fs,
         os::unix::fs::{PermissionsExt as _, symlink},
+        path::Path,
     };
 
-    use super::{KEYCHAIN_BROKER, mac_keychain_broker_path_for};
+    use super::{KEYCHAIN_BROKER, OLD_KEYCHAIN_BROKER, mac_keychain_broker_path_for};
 
-    #[test]
-    fn legacy_updater_bootstraps_once_and_refuses_symlink_substitution() {
-        let temp = tempfile::tempdir().unwrap();
-        let folder = temp.path().join("install");
-        let resources = folder.join("Zodex.app/Contents/Resources");
-        fs::create_dir_all(&resources).unwrap();
-        let operator = folder.join("zodex");
-        fs::write(&operator, b"fixture operator").unwrap();
-        let bundled = resources.join(KEYCHAIN_BROKER);
+    fn helper(path: &Path) {
         // Apple's own binaries serve only as code-signed fixtures; this test
         // never runs them and never accesses Keychain.
-        fs::copy("/bin/echo", &bundled).unwrap();
-        fs::set_permissions(&bundled, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::copy("/bin/echo", path).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 
-        let broker = mac_keychain_broker_path_for(&operator).unwrap();
-        assert_eq!(broker, folder.join(KEYCHAIN_BROKER));
-        let before = fs::read(&broker).unwrap();
-        assert_eq!(before, fs::read(&bundled).unwrap());
+    #[test]
+    fn an_install_keeps_the_helper_that_stored_its_key() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path().join("Zodex.app/Contents/Helpers");
+        fs::create_dir_all(&folder).unwrap();
+        let operator = folder.join("zodex");
+        let recorded = temp.path().join("keychain-helper");
+        let other = "zodex-keychain-v1-dbd03fa9";
+        for name in [KEYCHAIN_BROKER, other] {
+            helper(&folder.join(name));
+        }
+        let choose = || mac_keychain_broker_path_for(&operator, &recorded);
+        assert_eq!(choose().unwrap(), folder.join(KEYCHAIN_BROKER));
+        fs::write(&recorded, format!("{other}\n")).unwrap();
+        assert_eq!(choose().unwrap(), folder.join(other));
+        // Never another helper than the recorded one.
+        for bad in ["zodex-keychain-v1-00000000", "../../evil", ""] {
+            fs::write(&recorded, bad).unwrap();
+            assert!(choose().is_err(), "{bad:?}");
+        }
+    }
 
-        // Replacing the menu app on upgrade must not replace this approved
-        // broker, even if the bundled binary changes in a future release.
-        fs::copy("/bin/ls", &bundled).unwrap();
-        assert_eq!(mac_keychain_broker_path_for(&operator).unwrap(), broker);
-        assert_eq!(fs::read(&broker).unwrap(), before);
-
-        let bad = temp.path().join("symlink-install");
-        fs::create_dir(&bad).unwrap();
-        fs::write(bad.join("zodex"), b"fixture operator").unwrap();
-        symlink(&broker, bad.join(KEYCHAIN_BROKER)).unwrap();
-        assert!(mac_keychain_broker_path_for(&bad.join("zodex")).is_err());
+    #[test]
+    fn an_install_that_has_not_moved_uses_the_helper_beside_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let operator = temp.path().join("zodex");
+        let recorded = temp.path().join("keychain-helper");
+        let old = temp.path().join(OLD_KEYCHAIN_BROKER);
+        helper(&old);
+        assert_eq!(
+            mac_keychain_broker_path_for(&operator, &recorded).unwrap(),
+            old
+        );
+        fs::rename(&old, temp.path().join("elsewhere")).unwrap();
+        symlink(temp.path().join("elsewhere"), &old).unwrap();
+        assert!(mac_keychain_broker_path_for(&operator, &recorded).is_err());
     }
 }
 

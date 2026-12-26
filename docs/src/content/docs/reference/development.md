@@ -27,19 +27,13 @@ cargo run --quiet --bin zodex-agent -- github publish-pr --help
 
 The tests cover binary manifests, CLI behavior, GitHub App scripts, install behavior, Sprite scripts, zodex-agent forwarding, MCP tool registration, session handling, redaction, patch application, and mode-first product contracts.
 
-## Stable Keychain access for source builds
+## The Mac app and its Keychain helpers
 
-Since v0.5.27, Zodex uses a **separate `zodex-keychain-v1` credential broker** on macOS. It is installed once beside `zodex` and kept unchanged during ordinary upgrades, preventing Keychain approvals tied to changing executable code hashes. The broker validates that its immediate parent is the signed `zodex` executable in the same installation directory. Official release operators carry the stable identifier `com.amxv.zodex.local` with ad-hoc signing, without requiring an Apple Developer account.
+On macOS the CLI lives in `Zodex.app/Contents/Helpers/zodex`, the app in `~/Applications`, and the `zodex` command links to the CLI, so an update always replaces both. `apps/menubar/build.sh OUTPUT.app CLI_BINARY` builds the app. Mac releases are signed with the certificate in `apps/menubar/signing/release.pem`, which `scripts/install.sh` pins. Its key is the `MACOS_SIGNING_KEY_BASE64` Actions secret and the Keychain item `amxv/zodex release signing key`. Never replace either, or the bundle identifiers: users would lose their macOS permissions, and installed copies would refuse the update. Builds without the key are ad-hoc signed, for development only, and the installer refuses them.
 
-For local source builds, maintainers can also create a stable, machine-local signing identity once:
+The tunnel key is a login Keychain item that macOS gives only to the exact helper binary that stored it. Three were ever published, and all of them are in `apps/keychain-helper/published` and in every app, byte for byte. An install uses the one named in `~/.config/zodex/keychain-helper`, or `zodex-keychain-v1-cb79dd24` without that file. A helper serves only a `zodex` in its own folder that is signed as `com.amxv.zodex.local`. Never rebuild, re-sign or drop a published helper, and never change the default: users would lose their tunnel key or get password prompts. `apps/keychain-helper/src` is their source.
 
-```bash
-bash scripts/setup-local-codesigning.sh
-```
-
-macOS asks for one-time approval to trust that identity for code signing. Afterward, `scripts/install.sh` automatically signs ad-hoc local operator builds with `Zodex Local Development` and the required Zodex identifier. Set `ZODEX_CODESIGN_IDENTITY` to another available identity, or to `-` to disable local signing explicitly. Without a local signing certificate, official releases still work with the stable Keychain broker.
-
-The signing private key remains in the user's login Keychain. The tunnel runtime key remains a separate Keychain item and is never exported by this setup.
+`scripts/install.sh` also moves installs from before 1.3.1, which kept the CLI, the app and the helper side by side. The updater of those releases has its own installer compiled in and still installs a new release that way, so the new CLI finishes the move the next time Local starts or the menu bar looks for updates (`src/bin/zodex/mac_move.rs`). For those updaters the release archive must keep a `zodex` beside `Zodex.app`.
 
 ## Liveboard checks
 
@@ -116,7 +110,7 @@ Useful scripts include:
 
 ```bash
 scripts/install.sh
-scripts/setup-local-codesigning.sh
+scripts/release-mac.sh
 scripts/mint-gh-app-installation-token.sh
 scripts/protect-main-branch.sh
 scripts/github_actions_fail_fast.py
@@ -131,6 +125,12 @@ cargo test --quiet --test github_app_scripts
 
 ## Release awareness
 
-The crate version is defined in `Cargo.toml`. The repository uses tagged releases.
+The crate version is defined in `Cargo.toml`. The repository uses tagged releases. Pushing a `v*` tag runs `release.yml`, which publishes the Linux and Windows archives, and `release-macos.yml`, which waits for that release and runs `scripts/release-mac.sh` to build, sign, try and publish the Mac archive. If no Mac runner has started about 10 minutes after the release appeared, publish from the maintainer's Mac. Rust is never compiled there:
+
+```bash
+boatparty run mac
+boatparty fetch target/aarch64-apple-darwin/release/zodex /tmp/zodex
+scripts/release-mac.sh X.Y.Z --cli /tmp/zodex
+```
 
 When a release changes CLI arguments, binary names, setup behavior, service layout, Liveboard assets, or public observer contracts, update the docs site in the same change.

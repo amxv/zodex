@@ -15,7 +15,10 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   echo "==> Swift menu bar app"
   menubar_check="$(mktemp -d "${TMPDIR:-/tmp}/zodex-menubar-check.XXXXXX")/Zodex.app"
   trap 'rm -rf "$(dirname "$menubar_check")"' EXIT
-  apps/menubar/build.sh "$menubar_check"
+  # Any arm64 program stands in for the CLI: this checks the app's own build.
+  echo 'int main(void) { return 0; }' \
+    | cc -target arm64-apple-macos13.0 -x c - -o "$(dirname "$menubar_check")/zodex"
+  apps/menubar/build.sh "$menubar_check" "$(dirname "$menubar_check")/zodex"
   codesign --verify --deep --strict "$menubar_check"
   bundle_version="$(/usr/libexec/PlistBuddy -c 'Print :ZodexVersion' "$menubar_check/Contents/Info.plist")"
   package_version="$(sed -n '/^\[package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"

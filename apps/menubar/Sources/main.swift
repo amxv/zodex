@@ -54,7 +54,7 @@ if singleInstanceLock == nil {
 }
 
 private let app = NSApplication.shared
-private let delegate = AppDelegate(zodexURL: siblingZodexURL())
+private let delegate = AppDelegate(zodexURL: bundledZodexURL())
 app.setActivationPolicy(.accessory)
 app.delegate = delegate
 app.run()

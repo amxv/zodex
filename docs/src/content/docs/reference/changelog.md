@@ -8,6 +8,13 @@ summary: "Version-by-version changes across the Zodex CLI, Sprite runtime/workfl
 
 This changelog tracks code and product changes in zodex. It intentionally skips docs-site-only updates.
 
+## 1.3.1 - 2026-12-26
+
+- On a Mac, Zodex.app now lives in `~/Applications` with the `zodex` command inside it, and `~/.local/bin/zodex` is a link to it. An existing install moves by itself: right after an automatic update that restarts Local, or, if Local was stopped, the next time you start it or the menu bar looks for updates. Your tunnel, settings, history, start folder and login choices stay as they are.
+- The tunnel key in your login Keychain stays readable without a new password prompt: every Keychain helper Zodex ever published is inside the app, unchanged, and your install keeps using the one it had.
+- Mac releases are signed with one Zodex certificate that never changes, so macOS keeps permissions through later updates. This one update changes the signature and the place of the app, so macOS may ask for access to protected folders one more time.
+- On a Mac, `zodex upgrade --version` can no longer go back to a version before 1.3.1, and `scripts/setup-local-codesigning.sh` is gone. Apple silicon only, as before. Linux and Windows are unchanged.
+
 ## 1.3.0 - 2026-12-11
 
 - **Breaking (Sprite):** `--keymaster-issuer` is renamed `--keymaster-url`, and `--keymaster-owner` is removed: keymaster 0.2.0 has one fixed owner. The Sprite Worker reads `KEYMASTER_URL` and no longer has `KEYMASTER_ISSUER` or `KEYMASTER_OWNER_SUBJECT`. Registered Workers keep their saved keymaster URL.

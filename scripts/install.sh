@@ -10,7 +10,6 @@ ZODEX_ASSET_URL="${ZODEX_ASSET_URL:-}"
 ZODEX_SOURCE_REF="${ZODEX_SOURCE_REF:-main}"
 ZODEX_BINARY_SOURCE_DIR="${ZODEX_BINARY_SOURCE_DIR:-}"
 ZODEX_INSTALL_DIR="${ZODEX_INSTALL_DIR:-/usr/local/bin}"
-ZODEX_CODESIGN_IDENTITY="${ZODEX_CODESIGN_IDENTITY:-}"
 ZODEX_CONFIG_PATH="${ZODEX_CONFIG_PATH:-/etc/zodex/config.toml}"
 ZODEX_STATE_DIR="${ZODEX_STATE_DIR:-/var/lib/zodex}"
 ZODEX_SERVICE_PORT="${ZODEX_SERVICE_PORT:-8080}"
@@ -42,6 +41,20 @@ ARCH="unknown"
 TARGET_TRIPLE="unknown"
 TMP_DIR=""
 
+# On macOS the CLI lives inside Zodex.app in ~/Applications, and the zodex
+# command links to it, so both are replaced together. Releases are signed with
+# Zodex's own certificate, so macOS sees every update as the same app. This is
+# not notarization; curl and tar add no quarantine mark.
+MAC_APP_ID="dev.zodex.menubar"
+# The published Keychain helpers serve only a program with this identifier.
+MAC_CLI_ID="com.amxv.zodex.local"
+MAC_CLI="Contents/Helpers/zodex"
+MAC_MENU="Contents/MacOS/zodex-menubar"
+MAC_APP=""
+MAC_SWAP=""
+# SHA-1 of the release certificate. scripts/provision-signing.mjs writes it here.
+certificate='35c8137edc746b55f6e0715f1e485de62a37fc9c'
+
 log() {
   printf '[zodex install] %s\n' "$*"
 }
@@ -56,6 +69,13 @@ die() {
 }
 
 cleanup() {
+  # An interruption must not lose the installed app.
+  if [[ -n "${MAC_SWAP}" && -d "${MAC_SWAP}/previous.app" && ! -e "${MAC_APP}" ]]; then
+    /bin/mv "${MAC_SWAP}/previous.app" "${MAC_APP}"
+  fi
+  if [[ -n "${MAC_SWAP}" ]]; then
+    /bin/rm -rf "${MAC_SWAP}"
+  fi
   if [[ -n "${TMP_DIR}" && -d "${TMP_DIR}" ]]; then
     /bin/rm -rf "${TMP_DIR}"
   fi
@@ -218,18 +238,12 @@ detect_operator_platform() {
       esac
       ;;
     Darwin)
-      case "$(uname -m)" in
-        x86_64|amd64)
-          die "Zodex operator releases support Apple Silicon macOS only; Intel macOS is unsupported"
-          ;;
-        aarch64|arm64)
-          ARCH="aarch64"
-          TARGET_TRIPLE="aarch64-apple-darwin"
-          ;;
-        *)
-          die "unsupported architecture: $(uname -m)"
-          ;;
-      esac
+      # uname -m says x86_64 in a Rosetta terminal, so ask for the chip itself.
+      if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" != "1" ]]; then
+        die "Zodex operator releases support Apple Silicon macOS only; Intel macOS is unsupported"
+      fi
+      ARCH="aarch64"
+      TARGET_TRIPLE="aarch64-apple-darwin"
       ;;
     *)
       die "unsupported operating system for operator install: ${OS}"
@@ -290,38 +304,6 @@ ensure_local_stopped_before_operator_replace() {
   done
 }
 
-resolve_operator_codesign_identity() {
-  [[ "$(uname -s)" == "Darwin" ]] || return 0
-  [[ "${ZODEX_CODESIGN_IDENTITY}" != "-" ]] || return 0
-
-  local identity="${ZODEX_CODESIGN_IDENTITY:-Zodex Local Development}"
-  if security find-identity -v -p codesigning 2>/dev/null \
-      | grep -Fq "\"${identity}\""; then
-    printf '%s\n' "${identity}"
-  elif [[ -n "${ZODEX_CODESIGN_IDENTITY}" ]]; then
-    die "requested code-signing identity '${identity}' is not available"
-  fi
-}
-
-sign_local_operator_if_configured() {
-  local binary="$1"
-  [[ "$(uname -s)" == "Darwin" ]] || return 0
-  file -b "${binary}" | grep -Fq 'Mach-O' || return 0
-
-  local signature
-  signature="$(codesign -dv --verbose=4 "${binary}" 2>&1 || true)"
-  [[ "${signature}" == *"Signature=adhoc"* || "${signature}" == *"adhoc,"* ]] || return 0
-
-  local identity
-  identity="$(resolve_operator_codesign_identity)"
-  [[ -n "${identity}" ]] || return 0
-  codesign --force --sign "${identity}" --identifier com.amxv.zodex.local "${binary}" \
-    || die "failed to sign the Local operator with '${identity}'"
-  codesign --verify --strict "${binary}" \
-    || die "the signed Local operator failed verification"
-  log "signed Local operator with ${identity}"
-}
-
 install_operator_binary_atomically() {
   local source="$1"
   local destination="$2"
@@ -334,47 +316,14 @@ install_operator_binary_atomically() {
     /bin/rm -f "${temporary}"
     return 1
   fi
-  sign_local_operator_if_configured "${temporary}"
   if ! mv -f "${temporary}" "${destination}"; then
     /bin/rm -f "${temporary}"
     return 1
   fi
 }
 
-install_mac_keychain_broker_once() {
-  local source="$1"
-  local folder="$2"
-  [[ "$(uname -s)" == "Darwin" ]] || return 0
-  # Existing installations never replace this file. Its immutable code hash
-  # is why Keychain's one-time approval survives future operator upgrades.
-  [[ -f "${source}" ]] || return 0
-  local installed="${folder}/zodex-keychain-v1"
-  if [[ -e "${installed}" || -L "${installed}" ]]; then
-    [[ -f "${installed}" && ! -L "${installed}" ]] || die "installed Keychain broker must be a regular file"
-    codesign --verify --strict "${installed}" || die "installed Keychain broker signature is invalid"
-    return 0
-  fi
-
-  local staging
-  staging="$(mktemp "${folder}/.zodex-keychain.XXXXXX")"
-  if ! install -m 0700 "${source}" "${staging}" || ! codesign --verify --strict "${staging}"; then
-    /bin/rm -f "${staging}"
-    die "failed to stage signed stable Keychain broker"
-  fi
-  # Atomic link is no-clobber, including simultaneous installers. Never use
-  # `mv -f` for this file: changing its hash would reintroduce login prompts.
-  if ! /bin/ln "${staging}" "${installed}" && [[ ! -f "${installed}" ]]; then
-    /bin/rm -f "${staging}"
-    die "failed to install stable Keychain broker"
-  fi
-  /bin/rm -f "${staging}"
-  codesign --verify --strict "${installed}" || die "installed Keychain broker signature is invalid"
-}
-
 running_zodex_menubar_pids() {
   local app_executable="$1"
-  local lock_file
-  lock_file="/tmp/zodex-menubar-$(/usr/bin/id -u).lock"
 
   # `pgrep -f -x` stops matching if the app was launched with an argument
   # (notably `--after-upgrade`). Only select exact user-owned executable
@@ -386,11 +335,6 @@ running_zodex_menubar_pids() {
           if ($0 == executable || $0 == executable " --after-upgrade") print pid
         }
       ' || true
-  # The lock stays open for the lifetime of the app and remains reliable even
-  # if an upgrade has renamed or removed the bundle underneath the process.
-  if [[ -e "${lock_file}" && -x /usr/sbin/lsof ]]; then
-    /usr/sbin/lsof -t "${lock_file}" 2>/dev/null || true
-  fi
 }
 
 stop_zodex_menubar_before_replace() {
@@ -430,6 +374,130 @@ relaunch_zodex_menubar_after_upgrade() {
   /usr/bin/open -n -g "${app_destination}" --args --after-upgrade
 }
 
+verify_mac_app() {
+  codesign --verify --deep --strict "$1" \
+    && codesign --verify --strict -R="identifier \"${MAC_APP_ID}\" and certificate leaf = H\"${certificate}\"" "$1" \
+    && codesign --verify --strict -R="identifier \"${MAC_CLI_ID}\" and certificate leaf = H\"${certificate}\"" "$1/${MAC_CLI}"
+}
+
+is_zodex_app() {
+  [[ -d "$1" && ! -L "$1" ]] \
+    && [[ "$(plutil -extract CFBundleIdentifier raw "$1/Contents/Info.plist" 2>/dev/null)" == "${MAC_APP_ID}" ]]
+}
+
+# The login Keychain gives the tunnel key only to the exact helper that stored
+# it. Every helper Zodex ever published is inside the app, unchanged. Print the
+# name of the one that is installed at $2, so the app keeps using it.
+mac_keychain_helper_in_app() {
+  local app="$1"
+  local installed="$2"
+  local candidate
+  for candidate in "${app}"/Contents/Helpers/zodex-keychain-v1-*; do
+    if cmp -s "${candidate}" "${installed}"; then
+      basename "${candidate}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Install or update Zodex.app from $1. $2 is the directory of the zodex
+# command, or of the CLI itself when an update starts from inside the app.
+install_mac_operator() {
+  local fresh="$1/Zodex.app"
+  local link_dir="$2"
+  local link="${link_dir}/zodex"
+  MAC_APP="${HOME}/Applications/Zodex.app"
+  if [[ "${link_dir}" == */Zodex.app/Contents/Helpers ]]; then
+    MAC_APP="${link_dir%/Contents/Helpers}"
+    link=""
+  fi
+
+  [[ -d "${fresh}" ]] || die "the release has no Zodex.app"
+  verify_mac_app "${fresh}" \
+    || die "Zodex.app is not signed with Zodex's release certificate; nothing was installed"
+  if [[ -e "${MAC_APP}" || -L "${MAC_APP}" ]]; then
+    is_zodex_app "${MAC_APP}" || die "${MAC_APP} is not Zodex; move it away first"
+    # What macOS itself compares before it keeps permissions. Development
+    # builds have no fixed identity.
+    local identity
+    identity="$(codesign -d -r- "${MAC_APP}" 2>/dev/null | sed -n 's/^designated => //p')"
+    [[ -z "${identity}" ]] || codesign --verify --strict -R="${identity}" "${fresh}" \
+      || die "the new Zodex.app is signed differently from the installed one; nothing was replaced"
+    ensure_local_stopped_before_operator_replace "${MAC_APP}"
+  fi
+
+  # Releases before 1.3.1 kept the CLI, the app and the Keychain helper side by
+  # side, usually in ~/.local/bin.
+  local old_app=""
+  local old_helper=""
+  local helper=""
+  if [[ -n "${link}" ]]; then
+    ensure_local_stopped_before_operator_replace "${link}"
+    if [[ "${link_dir}/Zodex.app" != "${MAC_APP}" ]] && is_zodex_app "${link_dir}/Zodex.app"; then
+      old_app="${link_dir}/Zodex.app"
+    fi
+    if [[ -e "${link_dir}/zodex-keychain-v1" ]]; then
+      old_helper="${link_dir}/zodex-keychain-v1"
+      helper="$(mac_keychain_helper_in_app "${fresh}" "${old_helper}")" \
+        || die "Zodex did not publish the Keychain helper at ${old_helper}, so moving this install would lose access to the saved tunnel key; nothing was changed"
+    fi
+  fi
+
+  local apps
+  apps="$(dirname "${MAC_APP}")"
+  mkdir -p "${apps}"
+  MAC_SWAP="$(mktemp -d "${apps}/.zodex-install.XXXXXX")"
+  /bin/cp -R "${fresh}" "${MAC_SWAP}/Zodex.app" || die "failed to stage Zodex.app"
+
+  # macOS ties the menu bar's login item to the place of its app.
+  local at_login=0
+  if [[ -n "${old_app}" && "$("${old_app}/${MAC_MENU}" --login-item-status 2>/dev/null || true)" == "enabled" ]]; then
+    at_login=1
+  fi
+  local was_running=0
+  local installed
+  for installed in "${old_app}" "${MAC_APP}"; do
+    if [[ -n "${installed}" && -x "${installed}/${MAC_MENU}" ]] \
+        && stop_zodex_menubar_before_replace "${installed}/${MAC_MENU}"; then
+      was_running=1
+    fi
+  done
+
+  if [[ -n "${helper}" ]]; then
+    local settings="${XDG_CONFIG_HOME:-${HOME}/.config}/zodex"
+    mkdir -p "${settings}"
+    printf '%s\n' "${helper}" >"${settings}/.keychain-helper.$$"
+    /bin/mv -f "${settings}/.keychain-helper.$$" "${settings}/keychain-helper"
+  fi
+  if [[ -d "${MAC_APP}" ]]; then
+    /bin/mv "${MAC_APP}" "${MAC_SWAP}/previous.app"
+  fi
+  if ! /bin/mv "${MAC_SWAP}/Zodex.app" "${MAC_APP}" || ! verify_mac_app "${MAC_APP}"; then
+    /bin/rm -rf "${MAC_APP}"
+    [[ ! -d "${MAC_SWAP}/previous.app" ]] || /bin/mv "${MAC_SWAP}/previous.app" "${MAC_APP}"
+    [[ "${was_running}" -eq 0 ]] || relaunch_zodex_menubar_after_upgrade "${old_app:-${MAC_APP}}" || true
+    die "failed to install Zodex.app; the previous version is still in place"
+  fi
+  if [[ -n "${link}" ]]; then
+    mkdir -p "${link_dir}"
+    # Renamed over the old command, so it never disappears.
+    /bin/ln -s "${MAC_APP}/${MAC_CLI}" "${link_dir}/.zodex-link.$$"
+    /bin/mv -f "${link_dir}/.zodex-link.$$" "${link}"
+  fi
+  if [[ "${at_login}" -eq 1 ]]; then
+    "${old_app}/${MAC_MENU}" --unregister-login-item >/dev/null 2>&1 || true
+    "${MAC_APP}/${MAC_MENU}" --register-login-item >/dev/null \
+      || warn "the menu bar no longer opens at login; turn it on again in its menu"
+  fi
+  [[ -z "${old_app}" ]] || /bin/rm -rf "${old_app}"
+  [[ -z "${old_helper}" ]] || /bin/rm -f "${old_helper}"
+  if [[ "${was_running}" -eq 1 ]]; then
+    relaunch_zodex_menubar_after_upgrade "${MAC_APP}" \
+      || warn "Zodex menu bar app was updated but could not be relaunched automatically"
+  fi
+}
+
 install_operator_binaries_from_dir() {
   local src_dir="$1"
   local install_dir="${ZODEX_INSTALL_DIR}"
@@ -439,76 +507,33 @@ install_operator_binaries_from_dir() {
     log "no root privileges; installing operator CLI to ${install_dir}"
   fi
 
-  [[ -x "${src_dir}/zodex" ]] || die "missing executable ${src_dir}/zodex"
-  install -d -m 0755 "${install_dir}"
-  ensure_local_stopped_before_operator_replace "${install_dir}/zodex"
-  local cli_was_installed=0
-  [[ -e "${install_dir}/zodex" ]] && cli_was_installed=1
-
-  local app_destination=""
-  local app_executable=""
-  local app_temporary=""
-  local app_backup=""
-  local app_was_running=0
-  if [[ "$(uname -s)" == "Darwin" && -d "${src_dir}/Zodex.app" ]]; then
-    app_destination="${install_dir}/Zodex.app"
-    app_executable="${app_destination}/Contents/MacOS/zodex-menubar"
-    app_temporary="${install_dir}/.Zodex.app.install.$$"
-    app_backup="${install_dir}/.Zodex.app.backup.$$"
-
-    /bin/rm -rf "${app_temporary}" "${app_backup}"
-    /bin/cp -R "${src_dir}/Zodex.app" "${app_temporary}" \
-      || die "failed to stage Zodex menu bar app"
-  fi
-
   if [[ "$(uname -s)" == "Darwin" ]]; then
-    install_mac_keychain_broker_once \
-      "${src_dir}/Zodex.app/Contents/Resources/zodex-keychain-v1" "${install_dir}"
-  fi
+    install_mac_operator "${src_dir}" "${install_dir}"
+  else
+    [[ -x "${src_dir}/zodex" ]] || die "missing executable ${src_dir}/zodex"
+    install -d -m 0755 "${install_dir}"
+    ensure_local_stopped_before_operator_replace "${install_dir}/zodex"
+    local cli_was_installed=0
+    [[ -e "${install_dir}/zodex" ]] && cli_was_installed=1
 
-  install_operator_binary_atomically "${src_dir}/zodex" "${install_dir}/zodex"
+    install_operator_binary_atomically "${src_dir}/zodex" "${install_dir}/zodex"
 
-  if [[ "$(uname -s)" == "Linux" && -x "${src_dir}/zodex-tray" ]]; then
-    local tray_was_installed=0
-    [[ -e "${install_dir}/zodex-tray" ]] && tray_was_installed=1
-    install_operator_binary_atomically "${src_dir}/zodex-tray" "${install_dir}/zodex-tray"
-    if [[ "${tray_was_installed}" -eq 0 && "${cli_was_installed}" -eq 1 ]]; then
-      # Older self-updaters did not install the tray. Initial installation
-      # during an existing Local upgrade registers the desktop helper, not
-      # Zodex Local. Fresh installs defer to setup's --no-menu-bar preference;
-      # later upgrades never reset a user-controlled Launch at Login opt-out.
-      if ! "${install_dir}/zodex-tray" --enable-autostart; then
-        warn "tray installed but could not register desktop autostart; run 'zodex-tray --enable-autostart' when using a graphical desktop"
-      elif [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]] \
-            && [[ "${ZODEX_SKIP_TRAY_LAUNCH:-0}" != "1" ]]; then
-        "${install_dir}/zodex-tray" </dev/null >/dev/null 2>&1 &
+    if [[ "$(uname -s)" == "Linux" && -x "${src_dir}/zodex-tray" ]]; then
+      local tray_was_installed=0
+      [[ -e "${install_dir}/zodex-tray" ]] && tray_was_installed=1
+      install_operator_binary_atomically "${src_dir}/zodex-tray" "${install_dir}/zodex-tray"
+      if [[ "${tray_was_installed}" -eq 0 && "${cli_was_installed}" -eq 1 ]]; then
+        # Older self-updaters did not install the tray. Initial installation
+        # during an existing Local upgrade registers the desktop helper, not
+        # Zodex Local. Fresh installs defer to setup's --no-menu-bar preference;
+        # later upgrades never reset a user-controlled Launch at Login opt-out.
+        if ! "${install_dir}/zodex-tray" --enable-autostart; then
+          warn "tray installed but could not register desktop autostart; run 'zodex-tray --enable-autostart' when using a graphical desktop"
+        elif [[ -n "${DISPLAY:-}" || -n "${WAYLAND_DISPLAY:-}" ]] \
+              && [[ "${ZODEX_SKIP_TRAY_LAUNCH:-0}" != "1" ]]; then
+          "${install_dir}/zodex-tray" </dev/null >/dev/null 2>&1 &
+        fi
       fi
-    fi
-  fi
-
-  if [[ -n "${app_destination}" ]]; then
-    if [[ -x "${app_executable}" ]] \
-        && stop_zodex_menubar_before_replace "${app_executable}"; then
-      app_was_running=1
-    fi
-
-    if [[ -e "${app_destination}" ]]; then
-      /bin/mv "${app_destination}" "${app_backup}" \
-        || {
-          [[ "${app_was_running}" -eq 0 ]] || relaunch_zodex_menubar_after_upgrade "${app_destination}" || true
-          die "failed to stage existing Zodex menu bar app for replacement"
-        }
-    fi
-    if ! /bin/mv "${app_temporary}" "${app_destination}"; then
-      [[ ! -e "${app_backup}" ]] || /bin/mv "${app_backup}" "${app_destination}" || true
-      [[ "${app_was_running}" -eq 0 ]] || relaunch_zodex_menubar_after_upgrade "${app_destination}" || true
-      die "failed to install Zodex menu bar app"
-    fi
-    /bin/rm -rf "${app_backup}"
-
-    if [[ "${app_was_running}" -eq 1 ]]; then
-      relaunch_zodex_menubar_after_upgrade "${app_destination}" \
-        || warn "Zodex menu bar app was upgraded but could not be relaunched automatically"
     fi
   fi
 
@@ -524,8 +549,8 @@ Installed:
   ${install_dir}/zodex
 EOF
 
-  if [[ -d "${install_dir}/Zodex.app" ]]; then
-    printf '  %s\n' "${install_dir}/Zodex.app"
+  if [[ -n "${MAC_APP}" ]]; then
+    printf '  %s\n' "${MAC_APP}"
   fi
   if [[ -x "${install_dir}/zodex-tray" ]]; then
     printf '  %s\n' "${install_dir}/zodex-tray"
@@ -569,7 +594,8 @@ install_operator_from_release() {
   tar -xzf "${archive}" -C "${TMP_DIR}"
 
   local cli_path
-  cli_path="$(find "${TMP_DIR}" -type f -name zodex -print -quit)"
+  # The Mac app has a second zodex inside it.
+  cli_path="$(find "${TMP_DIR}" -name Zodex.app -prune -o -type f -name zodex -print -quit)"
   [[ -n "${cli_path}" ]] || die "release artifact did not contain zodex"
   install_operator_binaries_from_dir "$(dirname "${cli_path}")"
 }

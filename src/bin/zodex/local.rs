@@ -316,6 +316,8 @@ async fn handle_local_command(command: LocalCommand) -> Result<()> {
         #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         LocalCommand::Menu => {
             ensure_local_runtime_host()?;
+            #[cfg(target_os = "macos")]
+            finish_mac_move(&paths);
             run_native_local_menu()
         }
         LocalCommand::Autostart { command } => {
@@ -325,6 +327,8 @@ async fn handle_local_command(command: LocalCommand) -> Result<()> {
         LocalCommand::Preferences { command } => handle_local_preferences(&paths, command),
         LocalCommand::AutomaticUpdate => run_local_automatic_update(&paths).await,
         LocalCommand::AutomaticUpdateDue => {
+            #[cfg(target_os = "macos")]
+            finish_mac_move(&paths);
             println!("{}", local_automatic_update_probe(&paths)?);
             Ok(())
         }
@@ -461,10 +465,8 @@ fn native_local_menu_app() -> Result<PathBuf> {
         .context("failed to resolve installed Zodex executable")?
         .canonicalize()
         .context("failed to canonicalize installed Zodex executable")?;
-    let app = executable
-        .parent()
-        .context("installed Zodex executable has no parent directory")?
-        .join("Zodex.app");
+    let app = zodex::local::mac_app_for(&executable)
+        .context("installed Zodex executable has no parent directory")?;
     let helper = app.join("Contents/MacOS/zodex-menubar");
     if !helper.is_file() {
         bail!(
@@ -713,7 +715,7 @@ mod desktop_preferences_tests {
 
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         LocalLoginPreferences::update(&paths, |prefs| {
-            Ok(prefs.claim_automatic_update_attempt(now, sysinfo::System::boot_time()))
+            Ok(prefs.claim_automatic_update_attempt(now, zodex::local::boot_time()))
         }).unwrap();
         let probe = super::local_automatic_update_probe(&paths).unwrap();
         assert_eq!(probe, serde_json::json!({ "due": false, "login_environment": false }));
@@ -791,6 +793,7 @@ async fn run_native_local_start(
     start_directory: &Path,
     ttl_seconds: Option<u64>,
 ) -> Result<()> {
+    finish_mac_move(paths);
     let secrets = MacKeychainRuntimeKeyStore;
     if secrets.get()?.is_none() {
         bail!("OpenAI tunnel runtime key is missing from Keychain; run `zodex local setup` first");

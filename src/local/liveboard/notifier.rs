@@ -42,8 +42,8 @@ impl SystemLinkCopier {
         let helper = std::env::current_exe()
             .ok()
             .and_then(|path| path.canonicalize().ok())
-            .and_then(|path| path.parent().map(Path::to_path_buf))
-            .map(|parent| parent.join("Zodex.app/Contents/MacOS/zodex-menubar"))
+            .and_then(|path| crate::local::mac_app_for(&path))
+            .map(|app| app.join("Contents/MacOS/zodex-menubar"))
             .filter(|path| path.is_file());
         Self {
             helper,

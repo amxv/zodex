@@ -15,6 +15,7 @@ mod liveboard;
 pub(crate) use liveboard::LiveboardPreferencesStore;
 pub(crate) use liveboard::LocalAgentAliasService;
 mod login_preferences;
+mod mac_app;
 mod mcp_context;
 pub(crate) use mcp_context::AGENT_ALIAS_GUIDANCE;
 mod observability;
@@ -69,7 +70,8 @@ pub use lifecycle_start::start_via_linux_process;
 pub use lifecycle_start::start_via_windows_process;
 pub use lifecycle_start::{LocalStartOutcome, start_via_launchd};
 pub use liveboard::{copy_local_liveboard_url, local_liveboard_url, run_local_liveboard};
-pub use login_preferences::{DEFAULT_LIVEBOARD_PORT, LocalLoginPreferences};
+pub use login_preferences::{DEFAULT_LIVEBOARD_PORT, LocalLoginPreferences, boot_time};
+pub use mac_app::{mac_app_cli, mac_app_for, old_mac_install_dir};
 pub use observability::{
     LOCAL_OBSERVABILITY_API_VERSION, LocalObservabilityServer, start_local_observability_server,
 };

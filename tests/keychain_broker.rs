@@ -14,31 +14,6 @@ fn check_success(output: Output, label: &str) -> Output {
     output
 }
 
-fn broker_build_path() -> PathBuf {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let target =
-        root.join("apps/keychain-helper/target/aarch64-apple-darwin/release/zodex-keychain-v1");
-    if !target.is_file() {
-        check_success(
-            Command::new("cargo")
-                .args([
-                    "build",
-                    "--locked",
-                    "--release",
-                    "--manifest-path",
-                    "apps/keychain-helper/Cargo.toml",
-                    "--target",
-                    "aarch64-apple-darwin",
-                ])
-                .current_dir(root)
-                .output()
-                .unwrap(),
-            "build immutable Keychain helper",
-        );
-    }
-    target
-}
-
 fn build_test_parent(dir: &Path, generation: u32) -> PathBuf {
     let src = dir.join("test-parent.c");
     fs::write(
@@ -93,10 +68,19 @@ int main(void) {{
 }
 
 #[test]
-fn immutable_broker_denies_direct_access_but_accepts_updated_signed_operator() {
+fn every_published_broker_denies_direct_access_but_accepts_updated_signed_operator() {
+    let published = Path::new(env!("CARGO_MANIFEST_DIR")).join("apps/keychain-helper/published");
+    for id in ["cb79dd24", "dbd03fa9", "f0e255d6"] {
+        broker_accepts_only_the_operator_beside_it(
+            &published.join(format!("zodex-keychain-v1-{id}")),
+        );
+    }
+}
+
+fn broker_accepts_only_the_operator_beside_it(published: &Path) {
     let dir = tempfile::tempdir().unwrap();
     let broker = dir.path().join("zodex-keychain-v1");
-    fs::copy(broker_build_path(), &broker).unwrap();
+    fs::copy(published, &broker).unwrap();
     check_success(
         Command::new("codesign")
             .args(["--verify", "--strict"])

@@ -33,7 +33,7 @@ Then verify with `zodex --help` and `zodex local --help`.
 
 Published Local releases support Apple Silicon macOS, x86_64/aarch64 Linux, and x86_64 Windows.
 
-The normal non-root install uses `~/.local/bin`; add the PATH line above to your shell profile to keep it available in new terminals. An explicitly root-run install uses `/usr/local/bin` instead.
+The `zodex` command is in `~/.local/bin` (on macOS, a link into `~/Applications/Zodex.app`); add the PATH line above to your shell profile to keep it available in new terminals. An explicitly root-run install uses `/usr/local/bin` instead.
 
 ### 2. Create an OpenAI Secure MCP Tunnel
 

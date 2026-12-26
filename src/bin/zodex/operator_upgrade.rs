@@ -122,7 +122,7 @@ async fn run_local_automatic_update(paths: &zodex::local::LocalPaths) -> Result<
     use zodex::local::LocalLoginPreferences;
 
     let now = OffsetDateTime::now_utc().unix_timestamp();
-    let boot_time = sysinfo::System::boot_time();
+    let boot_time = zodex::local::boot_time();
     let claimed = LocalLoginPreferences::update(paths, |prefs| {
         Ok(prefs.claim_automatic_update_attempt(now, boot_time))
     })?;
@@ -161,7 +161,7 @@ async fn run_local_automatic_update(paths: &zodex::local::LocalPaths) -> Result<
 fn local_automatic_update_probe(paths: &zodex::local::LocalPaths) -> Result<serde_json::Value> {
     let now = OffsetDateTime::now_utc().unix_timestamp();
     let prefs = zodex::local::LocalLoginPreferences::load(paths)?;
-    let due = prefs.automatic_update_attempt_due(now, sysinfo::System::boot_time());
+    let due = prefs.automatic_update_attempt_due(now, zodex::local::boot_time());
     let login_environment = due
         && zodex::local::LocalStatusDocument::inspect(paths)
             .is_ok_and(|status| status.state == zodex::local::LocalStatusState::Running);

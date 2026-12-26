@@ -1,6 +1,7 @@
 include!("prelude.rs");
 include!("command.rs");
 include!("operator_upgrade.rs");
+include!("mac_move.rs");
 include!("local.rs");
 include!("dispatch.rs");
 include!("credentials.rs");

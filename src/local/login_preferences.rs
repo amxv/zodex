@@ -15,6 +15,35 @@ use super::LocalPaths;
 pub const DEFAULT_LIVEBOARD_PORT: u16 = 64_973;
 pub const AUTOMATIC_UPDATE_INTERVAL_SECONDS: i64 = 24 * 60 * 60;
 
+/// When this computer started, in Unix seconds.
+#[cfg(not(target_os = "macos"))]
+pub fn boot_time() -> u64 {
+    sysinfo::System::boot_time()
+}
+
+/// When this computer started, in Unix seconds; 0 when unknown.
+#[cfg(target_os = "macos")]
+pub fn boot_time() -> u64 {
+    use nix::libc;
+
+    let mut time = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 0,
+    };
+    let mut size = std::mem::size_of_val(&time);
+    // SAFETY: `time` is what kern.boottime holds, and `size` is its size.
+    let status = unsafe {
+        libc::sysctlbyname(
+            c"kern.boottime".as_ptr(),
+            (&raw mut time).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if status == 0 { time.tv_sec as u64 } else { 0 }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct LocalLoginPreferences {
