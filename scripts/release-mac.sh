@@ -69,7 +69,8 @@ mkdir -p "$stage"
 install -m 755 "$prebuilt" "$stage/$cli"
 MACOS_SIGNING_KEY="$key" "$work/apps/menubar/build.sh" "$stage/$app" "$stage/$cli"
 rm -f "$key"
-if LC_ALL=C grep -raFq -e "$HOME/" -e "$work/" "$stage/$app"; then
+# The published Keychain helpers ship unchanged and name the GitHub runner that once built them.
+if LC_ALL=C grep -raFq --exclude='zodex-keychain-v1-*' -e "$HOME/" -e "$work/" "$stage/$app"; then
   die "the build contains a path from this computer"
 fi
 # The CLI is in the archive twice: inside the app, and beside it for the updaters of releases before
