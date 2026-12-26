@@ -125,12 +125,12 @@ cargo test --quiet --test github_app_scripts
 
 ## Release awareness
 
-The crate version is defined in `Cargo.toml`. The repository uses tagged releases. Pushing a `v*` tag runs `release.yml`, which publishes the Linux and Windows archives, and `release-macos.yml`, which waits for that release and runs `scripts/release-mac.sh` to build, sign, try and publish the Mac archive. If no Mac runner has started about 10 minutes after the release appeared, publish from the maintainer's Mac. Rust is never compiled there:
+The crate version is defined in `Cargo.toml`. The repository uses tagged releases. Pushing a `v*` tag runs `release.yml`, which publishes the Linux and Windows archives, and `release-macos.yml`, which waits for that release. Its Linux job cross-compiles the CLI for Apple silicon, so Rust never needs a Mac. Its Mac job passes that CLI to `scripts/release-mac.sh`, which builds the Swift app (Swift 6 mode, Swift 6.4.4, Xcode 27.3) and signs, tries and publishes the Mac archive. If no Mac runner has started about 10 minutes after the release appeared, publish from the maintainer's Mac, with the CLI from the same run:
 
 ```bash
-boatparty run mac
-boatparty fetch target/aarch64-apple-darwin/release/zodex /tmp/zodex
-scripts/release-mac.sh X.Y.Z --cli /tmp/zodex
+run="$(gh run list --workflow release-macos.yml --branch vX.Y.Z --limit 1 --json databaseId --jq '.[0].databaseId')"
+gh run download "$run" --name macos-cli --dir /tmp/zodex-cli
+scripts/release-mac.sh X.Y.Z --cli /tmp/zodex-cli/zodex
 ```
 
 When a release changes CLI arguments, binary names, setup behavior, service layout, Liveboard assets, or public observer contracts, update the docs site in the same change.

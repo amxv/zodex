@@ -26,7 +26,7 @@ cp "${component_root}/Info.plist" "${output}/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${bundle_version}" "${output}/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :ZodexVersion ${version}" "${output}/Contents/Info.plist"
 
-swiftc -O \
+swiftc -swift-version 6 -O \
   -target arm64-apple-macos13.0 \
   "${component_root}/Sources/AppDelegate.swift" \
   "${component_root}/Sources/LiveboardCopyHUD.swift" \

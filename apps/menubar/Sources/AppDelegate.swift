@@ -41,6 +41,7 @@ private struct UpgradeEvent: Decodable {
     let message: String
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let startFolderKey = "startFolder"
 
@@ -191,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // while the menu app is open. Never replace an active Local runtime.
         automaticUpdateTimer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) {
             [weak self] _ in
-            self?.checkAutomaticUpdatesIfDue()
+            MainActor.assumeIsolated { self?.checkAutomaticUpdatesIfDue() }   // on the main run loop
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
             self?.checkAutomaticUpdatesIfDue()
@@ -199,7 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The installer normally relaunches us. This also recovers when an
         // older installer replaced the bundle without replacing the process.
         versionCheckTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) {
-            [weak self] _ in self?.relaunchIfBundleWasUpdated()
+            [weak self] _ in MainActor.assumeIsolated { self?.relaunchIfBundleWasUpdated() }
         }
     }
 
@@ -633,7 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.automaticUpdateInFlight = false
                 return
             }
-            let completion: (CommandResult) -> Void = { [weak self] result in
+            let completion: @MainActor (CommandResult) -> Void = { [weak self] result in
                 guard let self else { return }
                 self.automaticUpdateInFlight = false
                 if result.exitCode != 0 {
@@ -789,7 +790,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.terminate(nil)
     }
 
-    private func runZodex(_ arguments: [String], completion: @escaping (CommandResult) -> Void) {
+    private func runZodex(_ arguments: [String], completion: @escaping @MainActor (CommandResult) -> Void) {
         let executable = zodexURL
         DispatchQueue.global(qos: .userInitiated).async {
             let result = Self.runCommand(executable: executable, arguments: arguments)
@@ -799,12 +800,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func runZodexStart(path: String, completion: @escaping (CommandResult) -> Void) {
+    private func runZodexStart(path: String, completion: @escaping @MainActor (CommandResult) -> Void) {
         runZodexWithLoginEnvironment(["local", "start", path], completion: completion)
     }
 
     private func runZodexWithLoginEnvironment(
-        _ arguments: [String], completion: @escaping (CommandResult) -> Void
+        _ arguments: [String], completion: @escaping @MainActor (CommandResult) -> Void
     ) {
         let executable = zodexURL
         DispatchQueue.global(qos: .userInitiated).async {
@@ -849,7 +850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Self.runCommand(executable: zodexURL, arguments: arguments)
     }
 
-    private static func runCommand(executable: URL, arguments: [String]) -> CommandResult {
+    private nonisolated static func runCommand(executable: URL, arguments: [String]) -> CommandResult {
         let process = Process()
         let outputPipe = Pipe()
         process.executableURL = executable
@@ -873,8 +874,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func runUpgradeStreaming(
         arguments: [String],
-        onEvent: @escaping (UpgradeEvent) -> Void,
-        completion: @escaping (Int32, String, String) -> Void
+        onEvent: @escaping @MainActor (UpgradeEvent) -> Void,
+        completion: @escaping @MainActor (Int32, String, String) -> Void
     ) {
         let executable = zodexURL
         let process = Process()

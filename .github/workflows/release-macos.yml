@@ -2,7 +2,8 @@ name: Release macOS
 
 # Publishes the signed Mac app of a release. It is separate from release.yml, so a missing Mac runner
 # never holds up the other platforms. If no runner starts, cancel nothing by hand: run
-# scripts/release-mac.sh on a Mac, which publishes the same build and stops this run.
+# scripts/release-mac.sh on a Mac with the CLI from the cli job, which publishes the same build and
+# stops this run.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -23,9 +24,8 @@ jobs:
             sleep 20
           done
 
-  publish:
-    needs: wait-for-release
-    runs-on: macos-15
+  cli:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -34,8 +34,29 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.11
+      - name: Cross-compile the CLI for Apple silicon
+        run: apps/menubar/build-cli.sh cli/zodex
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-cli
+          path: cli/zodex
+          if-no-files-found: error
+
+  publish:
+    needs: [wait-for-release, cli]
+    # The runner's default is Xcode 27.1.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: macos-cli
+          path: cli
+      - run: swift --version
       - name: Build, sign, test and publish
         env:
           GH_TOKEN: ${{ github.token }}
           MACOS_SIGNING_KEY_BASE64: ${{ secrets.MACOS_SIGNING_KEY_BASE64 }}
-        run: scripts/release-mac.sh "$GITHUB_REF_NAME"
+        run: scripts/release-mac.sh "$GITHUB_REF_NAME" --cli cli/zodex

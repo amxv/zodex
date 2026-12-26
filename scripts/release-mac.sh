@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Builds, signs and publishes the Mac download of a release, for Apple silicon.
-#   scripts/release-mac.sh X.Y.Z [--cli FILE]
+#   scripts/release-mac.sh X.Y.Z --cli FILE
 # GitHub Actions runs it on a Mac runner. Run it on your own Mac when no runner is available: it signs
 # with the same key, from the login Keychain. It builds the pushed tag, never the working tree, and
 # never replaces a Mac download that is already published.
-# --cli uses a CLI binary built elsewhere from the same tag.
+# FILE is the CLI that the cli job of release-macos.yml cross-compiled from the same tag.
 set -euo pipefail
 
 repo='amxv/zodex'
@@ -14,14 +14,9 @@ workflow=release-macos.yml
 die() { echo "release-mac: $*" >&2; exit 1; }
 say() { echo "release-mac: $*"; }
 
-version="${1:-}"
-version="${version#v}"
-prebuilt=''
-case "$#:${2:-}" in
-  1:) ;;
-  3:--cli) prebuilt="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")" ;;
-  *) sed -n '2,3p' "$0" >&2; exit 2 ;;
-esac
+[[ $# -eq 3 && "$2" == --cli ]] || { sed -n '2,3p' "$0" >&2; exit 2; }
+version="${1#v}"
+prebuilt="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "expected a version like 1.2.3"
 [[ "$(uname -s)" == Darwin ]] || die "this needs a Mac"
 tag="v$version"
@@ -71,11 +66,7 @@ out="$temporary/out"
 mkdir "$out"
 stage="$temporary/stage/$name"
 mkdir -p "$stage"
-if [[ -n "$prebuilt" ]]; then
-  cp "$prebuilt" "$stage/$cli"
-else
-  "$work/apps/menubar/build-cli.sh" "$stage/$cli"
-fi
+install -m 755 "$prebuilt" "$stage/$cli"
 MACOS_SIGNING_KEY="$key" "$work/apps/menubar/build.sh" "$stage/$app" "$stage/$cli"
 rm -f "$key"
 if LC_ALL=C grep -raFq -e "$HOME/" -e "$work/" "$stage/$app"; then

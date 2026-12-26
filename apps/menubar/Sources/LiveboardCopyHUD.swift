@@ -9,6 +9,7 @@ enum LiveboardCopyHUDError: Error {
     case clipboardUnavailable
 }
 
+@MainActor
 func copyFocusedLiveboardLinkAndShowHUD(agentID: String) throws {
     guard agentID.utf8.count == 4,
           agentID.utf8.allSatisfy({ byte in
@@ -59,6 +60,7 @@ private func readBoundedStandardInput() throws -> Data {
     return Data(bytes.prefix(count))
 }
 
+@MainActor
 private func showFocusedLinkHUD(agentID: String) {
     guard let screen = NSScreen.main else { return }
 
@@ -125,8 +127,11 @@ private func showFocusedLinkHUD(agentID: String) {
             context.duration = 0.2
             panel.animator().alphaValue = 0
         } completionHandler: {
-            panel.orderOut(nil)
-            app.terminate(nil)
+            // AppKit ends an animation on the thread that started it.
+            MainActor.assumeIsolated {
+                panel.orderOut(nil)
+                app.terminate(nil)
+            }
         }
     }
     app.run()
